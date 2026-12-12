@@ -22,6 +22,7 @@ from .extract import (
     _SP,
     COUPON_RE,
     PRICE_RE,
+    PRIZE_BEFORE,
     _coupon_ok,
     _currency,
     parse_amount,
@@ -183,6 +184,8 @@ def _parse_line(raw: str, number: int, terms: Terms) -> None:
         if amount is None or amount <= 0:
             continue
         before, after = _context(norm, *m.span())
+        if PRIZE_BEFORE.search(before):
+            continue
         if _OTHER_BEFORE.search(before) and not _WITH_COUPON.search(before[-25:]):
             _discount(terms, amount, before)
             continue
@@ -221,6 +224,8 @@ def _parse_line(raw: str, number: int, terms: Terms) -> None:
                 continue
             before, after = _context(norm, m.start("num"), m.end("num"))
             if _BARE_UNIT_AFTER.search(after) or _OTHER_AFTER.search(after):
+                continue
+            if PRIZE_BEFORE.search(before):
                 continue
             method = _upfront_method(before, after, norm)
             terms.points.append(

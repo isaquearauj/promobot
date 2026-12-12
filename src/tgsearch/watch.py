@@ -13,7 +13,7 @@ import time
 import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,7 @@ from .analysis import Post, _assign_method_prices, build_post
 from .credentials import LiveConfigError, resolve
 from .extract import parse_amount
 from .models import Message
-from .payment import PricePoint
+from .payment import PricePoint, parse_terms
 from .profiles import Classification, Profile, offer_filter, terms_profile
 from .report_html import brl
 from .search import Query
@@ -268,17 +268,47 @@ def extract_item_name(text: str, alert_label: str) -> str:
     return best_line
 
 
+_BLOCK_BREAK = re.compile(r"\n[ \t\u00a0\u200b]*\n")
+
+
+def alert_segment(message: Message, profile: Profile) -> Message:
+    """The part of a post that is about the alert's product.
+
+    Some posts list several products, each in its own block with its own price
+    ("Hisense ... R$ 1369" then "Samsung ... R$ 1699"). Pricing the whole post would
+    take the cheapest product, not the one the alert is about, so when more than one
+    block quotes a price and only some of them match the alert, keep those blocks plus
+    the blocks without a price (headers with the coupon, store, and so on).
+    """
+    text = message.text
+    blocks = _BLOCK_BREAK.split(text)
+    priced = {i for i, block in enumerate(blocks) if parse_terms(block).points}
+    if len(priced) < 2:
+        return message
+    hits = {i for i in priced if profile.classify(blocks[i]).reason != "no_target_model"}
+    if not hits or hits == priced:
+        return message
+    segment = "\n\n".join(b for i, b in enumerate(blocks) if i not in priced or i in hits)
+    urls = message.urls
+    if any(url in text for url in urls):  # links written in the text: keep this block's own
+        urls = tuple(url for url in urls if url in segment)
+    return replace(message, text=segment, urls=urls)
+
+
 def promo_matches(
     message: Message,
     kind: str,
     targets: Sequence[tuple[promo_menu.Alert, Profile]],
 ) -> Iterator[promo_delivery.Offer]:
-    shipping = promo_shipping(message.text)
-    plain = normalize(message.text)
-    restocked = bool(RESTOCK.search(plain))
-    if not restocked and ENDED_OFFER.search(plain):
+    full_plain = normalize(message.text)
+    restocked = bool(RESTOCK.search(full_plain))
+    if not restocked and ENDED_OFFER.search(full_plain):
         return
+    whole = message
     for alert, profile in targets:
+        message = alert_segment(whole, profile)
+        shipping = promo_shipping(message.text)
+        plain = normalize(message.text)
         cfg = alert.filter_config()
         if cfg["block_used"] and USED_CONDITION.search(plain):
             continue

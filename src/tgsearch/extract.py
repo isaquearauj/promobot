@@ -56,6 +56,11 @@ _OTHER_AFTER = re.compile(
     r"|desconto(?!\s+(?:na\s+finalizacao|no\s+carrinho|automatico|no\s+checkout))"
     r"|de cashback|cashback|em compras|de frete|de economia)"
 )
+# "concorrer a R$ 1.000", "sorteio de R$ 500", "prêmio: R$ 2 mil": a prize, not the price.
+PRIZE_BEFORE = re.compile(
+    r"\b(?:concorr\w*|sorteio\w*|sortear\w*|sorteamos|premio\w*|premiac\w*|giveaway)"
+    r"(?:\W+(?:a|ao|de|do|um|uma|o|em|vale|no|valor)\b){0,3}\W*$"
+)
 _FROM_BEFORE = re.compile(r"\bpartir\W+de\W*$")
 _ORIGINAL_BEFORE = re.compile(r"(?:\bde|\bantes|\bera|\bnormal)\W*$")
 _POR_BEFORE = re.compile(r"(?:\bpor|\bapenas|\bso|\bsai|\bagora|\bfica)\W*$")
@@ -164,7 +169,7 @@ def _line_context(text: str, start: int, end: int) -> tuple[str, str]:
 
 def _classify(text: str, start: int, end: int) -> str:
     before, after = _line_context(text, start, end)
-    if _OTHER_BEFORE.search(before) or _OTHER_AFTER.search(after):
+    if _OTHER_BEFORE.search(before) or _OTHER_AFTER.search(after) or PRIZE_BEFORE.search(before):
         return "other"
     if _FROM_BEFORE.search(before):
         return "price"
