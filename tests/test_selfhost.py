@@ -8,7 +8,7 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -515,3 +515,48 @@ def test_readme_documents_every_environment_variable():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert names, "no environment variables found"
     assert {name for name in names if f"`{name}`" not in readme} == set()
+
+
+class PagedClient(HistoryClient):
+    """Mimics Telegram's global search: newest first, honouring `limit` like Telethon."""
+
+    def iter_messages(self, entity, search=None, limit=None):
+        async def gen():
+            for n, item in enumerate(self.items):
+                if limit is not None and n >= limit:
+                    return
+                yield item
+
+        return gen()
+
+
+def _dated(mid, chat, text, days_ago):
+    post = _post(mid, chat, text)
+    post.date = datetime.now(timezone.utc) - timedelta(days=days_ago, minutes=mid)
+    return post
+
+
+def test_searches_cover_the_whole_period_asked_not_a_fixed_number_of_posts(tmp_path):
+    sources = tmp_path / "sources"
+    sources.write_text("@watched\n", encoding="utf-8")
+    watched, other = _channel(111, "watched"), _channel(222, "other")
+    text = "Air fryer Mondial 4L\nR$ 299 no Pix\nhttps://loja.example/air"
+    # 900 posts in 6 months (a busy product), half from a chat that is not monitored,
+    # then older posts that must not be read.
+    items = [
+        _dated(i, watched if i % 2 else other, text, days_ago=i * 179 // 900) for i in range(900)
+    ] + [_dated(1000 + i, watched, text, days_ago=200) for i in range(5)]
+    client = PagedClient({"@watched": SimpleNamespace(channel_id=111)}, items)
+    alert = promo_menu.Alert(
+        1, "custom:air fryer", "Air fryer", 50000, 0, json.dumps(promo_menu.PURE_TEXT_FILTERS)
+    )
+
+    entries = asyncio.run(
+        promo_history.fetch_history_with_client(client, [alert], 180 * 24, sources)
+    )
+    corpus = asyncio.run(promo_history.collect_corpus_with_client(client, "Air fryer", [], sources))
+
+    assert len(entries) == 450
+    assert len(corpus) == 450
+    oldest = min(datetime.fromisoformat(p["date"]) for p in corpus)
+    assert datetime.now(timezone.utc) - oldest > timedelta(days=178)

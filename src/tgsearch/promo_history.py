@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import statistics
@@ -26,6 +27,8 @@ from .sources.live import (
     open_client,
     to_message,
 )
+
+log = logging.getLogger(__name__)
 
 BRT = ZoneInfo("America/Sao_Paulo")
 MAX_HTML_CHARS = 3700
@@ -431,6 +434,35 @@ def render_channels(channels: Sequence[ChannelEntry]) -> list[str]:
     return messages
 
 
+# Safety net per search term, far above what a product gets in 6 months of promo channels.
+# Searches stop at the start of the requested period, never at a message count.
+SEARCH_CAP = 20000
+
+
+async def search_period(client, query: str, since: datetime, source_ids: set[int]):
+    """Yield (entity, kind, item) for every post matching `query` since `since`, newest first.
+
+    Only monitored chats (when known) and no private chats or users. Telegram's global
+    search is paged until the first message older than `since`.
+    """
+    seen = 0
+    async for item in client.iter_messages(None, search=query, limit=SEARCH_CAP):
+        if item.date and item.date < since:
+            return
+        seen += 1
+        if getattr(item, "is_private", False):
+            continue
+        entity = await item.get_chat()
+        if entity is None:
+            continue
+        kind = chat_kind(entity)
+        if kind == "user" or (source_ids and entity.id not in source_ids):
+            continue
+        yield entity, kind, item
+    if seen >= SEARCH_CAP:
+        log.warning("search %r stopped at %d messages before reaching %s", query, seen, since)
+
+
 async def fetch_history_with_client(
     client,
     alerts: Sequence[promo_menu.Alert],
@@ -439,7 +471,6 @@ async def fetch_history_with_client(
 ) -> list[HistoryEntry]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     source_ids = await resolve_source_ids(client, sources_file)
-    limit = 120 if hours <= 24 else (250 if hours <= 168 else (320 if hours <= 720 else 420))
 
     high_targets: list[tuple[promo_menu.Alert, watch.Profile]] = []
     real_ceilings: dict[str, int] = {}
@@ -457,19 +488,7 @@ async def fetch_history_with_client(
     seen_msgs: set[tuple[int, int]] = set()
     entries: list[HistoryEntry] = []
     for query in queries:
-        async for item in client.iter_messages(None, search=query, limit=limit):
-            if item.date and item.date < since:
-                break
-            if getattr(item, "is_private", False):
-                continue
-            entity = await item.get_chat()
-            if entity is None:
-                continue
-            kind = chat_kind(entity)
-            if kind == "user":
-                continue
-            if source_ids and entity.id not in source_ids:
-                continue
+        async for entity, kind, item in search_period(client, query, since, source_ids):
             uid = (entity.id, item.id)
             if uid in seen_msgs:
                 continue
@@ -584,7 +603,6 @@ def list_monitored_channels(
 
 
 CORPUS_DAYS = 180
-CORPUS_PER_QUERY = 150
 CORPUS_TEXT_LIMIT = 2500
 
 
@@ -629,17 +647,7 @@ async def collect_corpus_with_client(
     seen: set[tuple[int, int]] = set()
     posts: list[dict] = []
     for query in corpus_queries(label, aliases):
-        async for item in client.iter_messages(None, search=query, limit=CORPUS_PER_QUERY):
-            if item.date and item.date < since:
-                break
-            if getattr(item, "is_private", False):
-                continue
-            entity = await item.get_chat()
-            if entity is None:
-                continue
-            kind = chat_kind(entity)
-            if kind == "user" or (source_ids and entity.id not in source_ids):
-                continue
+        async for entity, kind, item in search_period(client, query, since, source_ids):
             uid = (entity.id, item.id)
             if uid in seen:
                 continue
