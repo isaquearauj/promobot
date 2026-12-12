@@ -354,7 +354,11 @@ def _run_history_lookup(
             f"📦 <b>Produto:</b> {escape(title)}\n"
             f"🗓️ <b>Período:</b> {escape(period_label.capitalize())}\n\n"
             f"<blockquote>⏳ Varrendo {count_hint} monitorados…"
-            + ("\nO período inteiro é lido: pode levar 2 a 3 minutos." if hours > 720 else "")
+            + (
+                "\nO período inteiro é lido: pode levar 2 a 3 minutos."
+                if hours > 720 and not promo_history.archive_ready(state_path)
+                else ""
+            )
             + "</blockquote>"
         ),
         **HTML_OPTS,
@@ -402,6 +406,7 @@ def _run_history_lookup(
         ceiling=ceiling,
         multi_product=multi,
         compact_summary=(hours > 168),
+        note=promo_history.archive_note(state_path, hours),
     )
     rows: list[tuple[tuple[str, str], ...]] = []
     if above:

@@ -497,6 +497,12 @@ async def run(chats: Sequence[str], state: Path, session: Path | None) -> None:
 
 RECONCILE_SECONDS = 600
 HEARTBEAT_INTERVAL = 15
+# Archive: one page of older posts per second while downloading the window, a status file
+# every 5 minutes for the VPS health checks, and the daily cleanup.
+ARCHIVE_PAGE_PAUSE = 1.0
+ARCHIVE_IDLE_SECONDS = 60.0
+ARCHIVE_STATUS_SECONDS = 300
+ARCHIVE_PRUNE_SECONDS = 24 * 3600
 
 
 def _event_chat_id(message_obj: Any) -> int | None:
@@ -510,6 +516,17 @@ def _event_chat_id(message_obj: Any) -> int | None:
     return None
 
 
+def _archive_post(archive: sqlite3.Connection | None, message: Message | None, kind: str) -> None:
+    if archive is None or message is None:
+        return
+    from . import promo_archive
+
+    try:
+        promo_archive.add(archive, message, kind)
+    except sqlite3.Error as exc:
+        print(f"watch-live archive error: {exc}", file=sys.stderr, flush=True)
+
+
 def _process_realtime_item(
     db: sqlite3.Connection,
     bot: promo_delivery.Bot,
@@ -517,14 +534,16 @@ def _process_realtime_item(
     kind: str,
     chat_key: str,
     item: Any,
+    archive: sqlite3.Connection | None = None,
 ) -> int:
     """Process one incoming Telethon message against active alerts and deliver immediately."""
     item_id = int(item.id)
+    message = to_message(entity, item)
+    _archive_post(archive, message, kind)
     row = db.execute("SELECT last_id FROM cursors WHERE chat = ?", (chat_key,)).fetchone()
     last_id = row[0] if row else 0
     if item_id <= last_id:
         return 0
-    message = to_message(entity, item)
     targets = [(a, profile_for_alert(a)) for a in promo_menu.alerts(db, active_only=True)]
     offers = list(promo_matches(message, kind, targets)) if message else []
     with db:
@@ -547,6 +566,7 @@ async def _catchup_monitored(
     db: sqlite3.Connection,
     monitored: dict[int, tuple[Any, str, str]],
     bot: promo_delivery.Bot,
+    archive: sqlite3.Connection | None = None,
 ) -> None:
     targets = [(a, profile_for_alert(a)) for a in promo_menu.alerts(db, active_only=True)]
     enqueued = 0
@@ -561,6 +581,7 @@ async def _catchup_monitored(
             async for item in client.iter_messages(entity, min_id=last_id, reverse=True):
                 last_id = max(last_id, item.id)
                 message = to_message(entity, item)
+                _archive_post(archive, message, kind)
                 if message:
                     chat_offers.extend(promo_matches(message, kind, targets))
         with db:
@@ -610,6 +631,38 @@ async def _handle_job(
         promo_jobs.fail(db, job_id, str(exc))
 
 
+async def _backfill_step(
+    client: Any, archive: sqlite3.Connection, monitored: dict[int, tuple[Any, str, str]]
+) -> bool:
+    """Download one page of older posts for a chat not yet archived back to the window's
+    start. False when every monitored chat is complete."""
+    from . import promo_archive
+
+    nxt = promo_archive.next_backfill(archive)
+    if nxt is None:
+        return False
+    chat_id, offset_id = nxt
+    if chat_id not in monitored:
+        promo_archive.record_backfill(archive, chat_id, offset_id, None, True)
+        return True
+    entity, kind, _key = monitored[chat_id]
+    edge = promo_archive.horizon()
+    oldest_id, oldest_date, count, done = offset_id, None, 0, False
+    async for item in client.iter_messages(
+        entity, offset_id=offset_id, limit=promo_archive.BACKFILL_PAGE
+    ):
+        count += 1
+        if item.date and item.date < edge:
+            done = True
+            break
+        oldest_id, oldest_date = int(item.id), item.date
+        _archive_post(archive, to_message(entity, item), kind)
+    if count < promo_archive.BACKFILL_PAGE:
+        done = True  # reached the chat's first post
+    promo_archive.record_backfill(archive, chat_id, oldest_id, oldest_date, done)
+    return True
+
+
 async def _resolve_monitored(client: Any, chats: Sequence[str]) -> dict[int, tuple[Any, str, str]]:
     """Open every chat to watch, skipping (with a warning) the ones this account cannot see.
 
@@ -649,7 +702,14 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
     bot = _bot_from_env()
     state.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
 
-    with _scan_lock(state), closing(sqlite3.connect(state, timeout=30)) as db:
+    from . import promo_archive
+
+    archive_file = promo_archive.archive_path(state)
+    with (
+        _scan_lock(state),
+        closing(sqlite3.connect(state, timeout=30)) as db,
+        closing(promo_archive.connect(archive_file)) as archive,
+    ):
         promo_delivery.configure_db(db)
         db.executescript(SCHEMA)
         db.executescript(promo_delivery.SCHEMA)
@@ -666,6 +726,7 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
 
         async with open_client(resolve(), session or default_session_path()) as client:
             monitored = await _resolve_monitored(client, chats)
+            promo_archive.set_monitored(archive, monitored)
 
             print(
                 f"watch-live online: monitoring {len(monitored)} chats in real time",
@@ -685,7 +746,9 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                 entity, kind, chat_key = monitored[cid]
                 async with delivery_lock:
                     try:
-                        _process_realtime_item(db, bot, entity, kind, chat_key, event.message)
+                        _process_realtime_item(
+                            db, bot, entity, kind, chat_key, event.message, archive
+                        )
                     except Exception as exc:
                         print(f"watch-live event error: {exc}", file=sys.stderr, flush=True)
 
@@ -693,7 +756,7 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                 while not stop_event.is_set():
                     async with delivery_lock:
                         try:
-                            await _catchup_monitored(client, db, monitored, bot)
+                            await _catchup_monitored(client, db, monitored, bot, archive)
                         except Exception as exc:
                             print(f"watch-live reconcile error: {exc}", file=sys.stderr, flush=True)
                     try:
@@ -727,13 +790,45 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                     except asyncio.TimeoutError:
                         pass
 
+            async def _archive_loop() -> None:
+                """Download the window's older posts a page at a time, delete what falls out
+                of it once a day, and keep the status file for the VPS health checks."""
+                from telethon import errors
+
+                last_prune = last_status = float("-inf")
+                status_file = promo_archive.status_path(state)
+                while not stop_event.is_set():
+                    now_mono = time.monotonic()
+                    wait = ARCHIVE_IDLE_SECONDS
+                    try:
+                        if now_mono - last_prune >= ARCHIVE_PRUNE_SECONDS:
+                            removed = promo_archive.prune(archive)
+                            print(f"watch-live archive: pruned {removed} old posts", flush=True)
+                            last_prune = now_mono
+                        if now_mono - last_status >= ARCHIVE_STATUS_SECONDS:
+                            promo_archive.write_status(archive, status_file, archive_file)
+                            last_status = now_mono
+                        if await _backfill_step(client, archive, monitored):
+                            wait = ARCHIVE_PAGE_PAUSE
+                    except errors.FloodWaitError as exc:
+                        wait = float(exc.seconds) + 5
+                        print(f"watch-live archive: flood wait {exc.seconds}s", flush=True)
+                    except Exception as exc:
+                        print(f"watch-live archive error: {exc}", file=sys.stderr, flush=True)
+                        wait = 60.0
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=wait)
+                    except asyncio.TimeoutError:
+                        pass
+
+            archive_task = asyncio.create_task(_archive_loop())
             bg_task = asyncio.create_task(_background_loop())
             reconcile_task = asyncio.create_task(_reconcile_loop())
             disconnect_task = asyncio.create_task(client.run_until_disconnected())
             stop_task = asyncio.create_task(stop_event.wait())
             try:
                 done, pending = await asyncio.wait(
-                    {bg_task, reconcile_task, disconnect_task, stop_task},
+                    {bg_task, reconcile_task, archive_task, disconnect_task, stop_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 stop_event.set()

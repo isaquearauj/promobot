@@ -54,6 +54,13 @@ decimal arithmetic. Sessions, credentials, the PromoBot state, archives and repo
 `0600` files in `0700` directories under `~/.config` and `~/.local/share`, never inside the
 project.
 
+**The post archive.** `watch-live` keeps the text of every post from your watched chats
+for the last 180 days in `posts-archive.sqlite3`, next to the state file, so history
+searches and AI reviews read it locally instead of searching Telegram. It stores the text,
+chat, date, link and the links hidden in the text; no media. Posts older than 180 days are
+deleted once a day. You can delete the file at any time: alerts are not affected, and
+`watch-live` builds it again.
+
 **What Telegram sees.** Two connections, both to Telegram only:
 
 - **Your account** (Telethon, MTProto) lists your chats, searches them and reads their
@@ -128,11 +135,22 @@ Two long-running processes share one SQLite file (the *state*):
 
 | Process | Role |
 |---------|------|
-| `tgsearch watch-live` | Keeps one connection open with **your account**. Every new post in the chats listed in your *sources* file is matched against your active alerts, and matches go out through your bot within 1–3 s. Every 10 minutes it also reads anything it missed (after a restart or a network drop). It runs the history, review and channel-list searches the menu asks for, so only one process ever uses your Telegram session. |
+| `tgsearch watch-live` | Keeps one connection open with **your account**. Every new post in the chats listed in your *sources* file is matched against your active alerts, and matches go out through your bot within 1–3 s. Every 10 minutes it also reads anything it missed (after a restart or a network drop). Every post is also saved in the post archive (see below). It runs the channel-list search the menu asks for, so only one process ever uses your Telegram session. |
 | `tgsearch promo-menu` | Talks to **your bot**. It answers only your own user ID (`TGSEARCH_BOT_CHAT_ID`), in a private chat, and ignores everyone else. Alerts and menu state are saved in the state file. |
 
-If `watch-live` is not running, the menu opens its own Telegram connection for history
-searches. A file lock keeps the two from ever using the session at the same time.
+**History in seconds.** History searches and AI reviews read the post archive: any period,
+in a second or two, with the alert matcher deciding exactly as it does live. The first time
+`watch-live` runs it downloads the last 180 days of every watched chat in the background, a
+page per second (a few hours for dozens of busy chats); a chat added later is downloaded
+the same way. Until a download finishes, results say from which date they are complete.
+Once a day posts older than 180 days are deleted and their disk space is given back, so the
+archive stays the size of that window (a few GB at most for 75 busy channels). Every 5
+minutes `watch-live` writes `posts-archive-status.json` beside it (post count, size,
+coverage, last post), for health checks.
+
+Without an archive (an install that never ran `watch-live`), the menu searches Telegram
+directly, opening its own connection if `watch-live` is not running. A file lock keeps the
+two from ever using the session at the same time.
 
 `tgsearch watch` is the older polling alternative: one pass over the chats per run, meant
 for a timer (for example every 2 minutes). It takes the same `--chat`, `--sources` and
@@ -801,6 +819,7 @@ src/tgsearch/
   promo_menu.py      private Telegram menu for managing alerts
   promo_history.py   history searches, channel list and review evidence; sources file
   promo_jobs.py      SQLite job queue between promo-menu and watch-live
+  promo_archive.py   180-day local archive of watched posts: full-text search, daily cleanup
   promo_ai.py        optional AI rule tuning through TGSEARCH_AI_CMD
   promo_tuning.py    replays a rule over real posts and reports what it catches and misses
   sources/export.py  Telegram Desktop JSON reader
