@@ -393,7 +393,10 @@ def build_tune_prompt(
         "- Bloqueios: cubra os outros modelos/tamanhos e acessórios vistos; nunca bloqueie "
         "palavra que aparece nas ofertas certas.\n"
         "- Preço mínimo: abaixo dele é acessório ou erro; use os preços vistos.\n"
-        "- Não mude o nome do alerta.\n\n" + ANSWER_FORMAT
+        "- Não mude o nome do alerta.\n"
+        "- Se a regra atual já pega as ofertas certas e nada de lixo, devolva-a EXATAMENTE "
+        "igual, com status 'otimo'. Não faça mudanças só de estilo (trocar sinônimos, "
+        "reordenar, tirar duplicatas): elas não mudam nenhum aviso.\n\n" + ANSWER_FORMAT
     )
 
 

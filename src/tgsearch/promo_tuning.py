@@ -224,6 +224,15 @@ def compare(before: Evaluation, after: Evaluation) -> tuple[list[int], list[int]
     return sorted(new - old), sorted(old - new)
 
 
+def changes_alerts(before: Evaluation, after: Evaluation) -> bool:
+    """Whether a new rule would change any alert the user gets (offers under the ceiling).
+
+    Cleaning up word lists, or catching more offers above the ceiling, changes nothing the
+    user receives, so it is not worth asking them to apply anything.
+    """
+    return {c.post for c in before.under_ceiling} != {c.post for c in after.under_ceiling}
+
+
 def summary_lines(evaluation: Evaluation, ceiling: int) -> list[str]:
     """Short lines for the bot message: what this rule would have done in the sample."""
     if not evaluation.total:

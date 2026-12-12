@@ -641,6 +641,37 @@ def _tuning_report(label: str, ceiling: int, result) -> list[str]:
     return lines
 
 
+def _changes_nothing(result) -> bool:
+    """Measured on real posts: the proposal would not change a single alert, nor the ceiling."""
+    from . import promo_tuning
+
+    return (
+        bool(result.corpus_size)
+        and not result.proposal.suggested_ceiling
+        and not promo_tuning.changes_alerts(result.before, result.after)
+    )
+
+
+def _already_good_lines(ceiling: int, result, *, new_alert: bool) -> list[str]:
+    from . import promo_tuning
+
+    title = (
+        "✅ <b>Só o nome já funciona bem para esse produto</b>"
+        if new_alert
+        else "✅ <b>Seu alerta já está bem ajustado</b>"
+    )
+    lines = [
+        title,
+        f"<blockquote>Testei em {result.corpus_size} posts reais dos seus canais (6 meses): "
+        "nenhum ajuste mudaria os avisos que você recebe.\n\n"
+        + "\n".join(promo_tuning.summary_lines(result.before, ceiling))
+        + "</blockquote>",
+    ]
+    if result.proposal.market_note:
+        lines.append(f"<i>{escape(result.proposal.market_note)}</i>")
+    return lines
+
+
 def _store_proposal(db: sqlite3.Connection, key: str, result) -> None:
     proposal = result.proposal
     put(
@@ -699,6 +730,25 @@ def _prompt_new_alert_confirmation(
     )
     if result is None:
         _send_plain_confirmation(bot, label, ceiling_cents, mid)
+        return
+
+    if _changes_nothing(result):
+        body = "\n".join(
+            [
+                "<b>CONFIRMAR NOVO ALERTA</b>",
+                "",
+                f"📦 <b>Produto:</b> {escape(label)}",
+                f"🎯 <b>Teto:</b> {money(ceiling_cents)}",
+                "",
+            ]
+            + _already_good_lines(ceiling_cents, result, new_alert=True)
+        )
+        bot.message(
+            _fit(body),
+            message_id=mid,
+            reply_markup=keyboard((("✅ Criar alerta", "confirm"),), (("❌ Cancelar", "home"),)),
+            **HTML_OPTS,
+        )
         return
 
     _store_proposal(db, "ai_suggestion", result)
@@ -868,6 +918,23 @@ def _run_alert_review(
             message_id=message_id,
             reply_markup=keyboard(
                 (("🔄 Tentar novamente", f"review_run:{alert.id}"), ("🏠 Menu", "home_new"))
+            ),
+            **HTML_OPTS,
+        )
+        return
+
+    if _changes_nothing(result):
+        put(db, f"review_proposal:{alert.id}", "")
+        body = "\n".join([header, ""] + _already_good_lines(alert.ceiling, result, new_alert=False))
+        bot.message(
+            _fit(body),
+            message_id=message_id,
+            reply_markup=keyboard(
+                (
+                    ("📆 Histórico 6 meses", f"hist_run:{alert.id}:4320"),
+                    ("↩️ Alerta", f"view:{alert.id}"),
+                ),
+                (("🏠 Menu", "home_new"),),
             ),
             **HTML_OPTS,
         )

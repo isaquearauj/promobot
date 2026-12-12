@@ -229,3 +229,76 @@ def test_menu_queues_jobs_for_a_watcher_that_is_still_starting(tmp_path):
     assert result == {"posts": [{"text": "ok"}]}
     # With no watcher at all the caller falls back to opening Telegram itself.
     assert promo_jobs.submit_and_wait(state, "corpus", {"label": "x"}, timeout=1) is None
+
+
+def _menu(monkeypatch, tmp_path, reply):
+    monkeypatch.setattr(promo_ai, "enabled", lambda: True)
+    monkeypatch.setattr(
+        promo_history,
+        "collect_corpus",
+        lambda state, label, aliases, **kw: [p.to_dict() for p in CORPUS],
+    )
+    _answers(monkeypatch, reply)
+    db = sqlite3.connect(":memory:")
+    db.executescript(promo_delivery.SCHEMA)
+    promo_menu.init(db)
+    return db, FakeBot(), {"state_path": tmp_path / "s.sqlite3"}
+
+
+def _buttons(markup):
+    return [b["callback_data"] for row in markup["inline_keyboard"] for b in row]
+
+
+GOOD_RULE = {"exclude": ["controle remoto"], "min_price": 50000}
+
+
+def test_review_says_the_alert_is_fine_when_nothing_would_change(monkeypatch, tmp_path):
+    # Only a cosmetic rewrite of the word list: the same alerts under the ceiling.
+    cosmetic = {"exclude": ["controle", "capa protetora"], "min_price": 50000, "summary": "x"}
+    db, bot, paths = _menu(monkeypatch, tmp_path, cosmetic)
+    db.execute(
+        "INSERT INTO promo_alerts (product, label, ceiling, filters) VALUES (?, ?, ?, ?)",
+        ("custom:windfree 12", "Windfree 12", 200000, json.dumps(GOOD_RULE)),
+    )
+    (alert,) = promo_menu.alerts(db)
+
+    promo_menu.handle_action(db, bot, f"review_run:{alert.id}", 5, **paths)
+
+    text, _mid, markup = bot.messages[-1]
+    assert "Seu alerta já está bem ajustado" in text
+    assert "Testei em 5 posts reais" in text and "Avisaria <b>2</b>" in text
+    assert not any(b.startswith("review_apply") for b in _buttons(markup))
+    assert promo_menu.get(db, f"review_proposal:{alert.id}") == ""
+
+
+def test_review_offers_a_change_that_changes_the_alerts(monkeypatch, tmp_path):
+    db, bot, paths = _menu(monkeypatch, tmp_path, dict(GOOD_RULE, summary="Corta acessório."))
+    db.execute(
+        "INSERT INTO promo_alerts (product, label, ceiling) VALUES (?, ?, ?)",
+        ("custom:windfree 12", "Windfree 12", 200000),
+    )
+    (alert,) = promo_menu.alerts(db)
+
+    promo_menu.handle_action(db, bot, f"review_run:{alert.id}", 5, **paths)
+
+    text, _mid, markup = bot.messages[-1]
+    assert "Regra sugerida" in text and "já está bem ajustado" not in text
+    assert f"review_apply:{alert.id}:filters" in _buttons(markup)
+
+
+def test_new_alert_needs_no_filters_when_the_name_alone_is_enough(monkeypatch, tmp_path):
+    corpus = CORPUS[:2]  # only the right product in the chats
+    db, bot, paths = _menu(monkeypatch, tmp_path, {"exclude": ["usado"], "summary": "ok"})
+    monkeypatch.setattr(
+        promo_history, "collect_corpus", lambda *a, **kw: [p.to_dict() for p in corpus]
+    )
+    promo_menu.handle_action(db, bot, "new", 1, **paths)
+    _say(db, bot, "Windfree 12", **paths)
+    _say(db, bot, "2000", **paths)
+
+    text, _mid, markup = bot.messages[-1]
+    assert "Só o nome já funciona bem" in text
+    assert _buttons(markup) == ["confirm", "home"]
+    promo_menu.handle_action(db, bot, "confirm", 9, **paths)
+    (alert,) = promo_menu.alerts(db)
+    assert alert.filter_config()["exclude"] == []
