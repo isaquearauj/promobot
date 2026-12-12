@@ -85,6 +85,7 @@ class TuneResult:
     after: promo_tuning.Evaluation
     rounds: int
     corpus_size: int
+    period: str = ""
 
 
 @dataclass(frozen=True)
@@ -372,7 +373,8 @@ def build_tune_prompt(
     if corpus:
         data = (
             f"Testei a regra atual em {len(corpus)} posts REAIS dos canais do usuário "
-            "(últimos 6 meses), com o mesmo código do monitor:\n" + _evidence(ev, corpus, ceiling)
+            f"({promo_tuning.period_text(corpus)}), com o mesmo código do monitor:\n"
+            + _evidence(ev, corpus, ceiling)
         )
     else:
         data = (
@@ -504,7 +506,8 @@ def tune_alert(
         return None
     filters = first.filters(cfg)
     after = promo_tuning.evaluate(label, ceiling, filters, corpus)
-    result = TuneResult(first, filters, before, after, 1, len(corpus))
+    period = promo_tuning.period_text(corpus)
+    result = TuneResult(first, filters, before, after, 1, len(corpus), period)
 
     _gained, lost = promo_tuning.compare(before, after)
     # Dropping a far-too-cheap catch is the point of a filter; dropping one priced like the
@@ -528,4 +531,5 @@ def tune_alert(
         promo_tuning.evaluate(label, ceiling, final_filters, corpus),
         2,
         len(corpus),
+        period,
     )

@@ -560,3 +560,18 @@ def test_searches_cover_the_whole_period_asked_not_a_fixed_number_of_posts(tmp_p
     assert len(corpus) == 450
     oldest = min(datetime.fromisoformat(p["date"]) for p in corpus)
     assert datetime.now(timezone.utc) - oldest > timedelta(days=178)
+
+
+def test_the_ai_sample_keeps_the_newest_posts_of_each_search(tmp_path, monkeypatch):
+    sources = tmp_path / "sources"
+    sources.write_text("@watched\n", encoding="utf-8")
+    watched = _channel(111, "watched")
+    text = "Air fryer Mondial 4L\nR$ 299 no Pix\nhttps://loja.example/air"
+    items = [_dated(i, watched, text, days_ago=i // 10) for i in range(300)]
+    client = PagedClient({"@watched": SimpleNamespace(channel_id=111)}, items)
+    monkeypatch.setattr(promo_history, "CORPUS_PER_QUERY", 50)
+
+    corpus = asyncio.run(promo_history.collect_corpus_with_client(client, "Air fryer", [], sources))
+
+    assert len(corpus) == 50
+    assert {p["link"] for p in corpus} == {f"https://t.me/watched/{i}" for i in range(50)}

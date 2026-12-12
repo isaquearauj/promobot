@@ -123,6 +123,18 @@ class Evaluation:
         return Counter(m.code for m in self.filtered)
 
 
+def period_text(corpus: list[CorpusPost]) -> str:
+    """The dates the posts actually cover, e.g. "de 15/06 a 12/12"."""
+    days = sorted(p.date[:10] for p in corpus if len(p.date) >= 10)
+    if not days:
+        return ""
+
+    def br(day: str) -> str:
+        return f"{day[8:10]}/{day[5:7]}"
+
+    return f"de {br(days[0])} a {br(days[-1])}"
+
+
 def core_terms(label: str) -> list[str]:
     """The words that say what the product is, without sizes and numbers."""
     words = [w for w in normalize(label).split() if len(w) >= 3 and not any(c.isdigit() for c in w)]

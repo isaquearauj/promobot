@@ -327,3 +327,12 @@ def test_short_words_match_whole_words_only():
     assert Query(terms=["rtx", "5060", "ti"]).matches("Placa RTX 5060 Ti 16GB")
     assert not Query(terms=["ti"]).matches("Cabo tipo-C")
     assert Query(terms=["ssd"]).matches("SSDs em promoção")  # longer words keep prefixes
+
+
+def test_reports_show_the_dates_the_posts_cover():
+    posts = [
+        promo_tuning.CorpusPost("a", "c", "l", "channel", "2026-06-15T10:00:00+00:00"),
+        promo_tuning.CorpusPost("b", "c", "l", "channel", "2026-12-12T08:00:00+00:00"),
+    ]
+    assert promo_tuning.period_text(posts) == "de 15/06 a 12/12"
+    assert promo_tuning.period_text([]) == ""

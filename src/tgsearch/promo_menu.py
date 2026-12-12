@@ -353,7 +353,9 @@ def _run_history_lookup(
             "<b>BUSCANDO OFERTAS</b>\n\n"
             f"📦 <b>Produto:</b> {escape(title)}\n"
             f"🗓️ <b>Período:</b> {escape(period_label.capitalize())}\n\n"
-            f"<blockquote>⏳ Varrendo {count_hint} monitorados…</blockquote>"
+            f"<blockquote>⏳ Varrendo {count_hint} monitorados…"
+            + ("\nO período inteiro é lido: pode levar 2 a 3 minutos." if hours > 720 else "")
+            + "</blockquote>"
         ),
         **HTML_OPTS,
     )
@@ -574,7 +576,7 @@ def _run_tuning(
 
     corpus: list = []
     if state_path is not None:
-        progress("🔎 Buscando como seus canais anunciam esse produto (6 meses)…")
+        progress("🔎 Buscando como seus canais anunciam esse produto (até 6 meses)…")
         try:
             raw = promo_history.collect_corpus(
                 state_path,
@@ -625,7 +627,8 @@ def _tuning_report(label: str, ceiling: int, result) -> list[str]:
         gained, lost = promo_tuning.compare(result.before, result.after)
         lines += [
             "",
-            f"🧪 <b>Testada em {result.corpus_size} posts reais dos seus canais (6 meses)</b>",
+            f"🧪 <b>Testada em {result.corpus_size} posts reais dos seus canais"
+            f"{_period_suffix(result)}</b>",
             "<blockquote><b>Como está:</b>\n"
             + "\n".join(promo_tuning.summary_lines(result.before, ceiling))
             + "\n\n<b>Com a sugestão:</b>\n"
@@ -652,6 +655,11 @@ def _changes_nothing(result) -> bool:
     )
 
 
+def _period_suffix(result) -> str:
+    period = getattr(result, "period", "")
+    return f" ({period})" if period else ""
+
+
 def _already_good_lines(ceiling: int, result, *, new_alert: bool) -> list[str]:
     from . import promo_tuning
 
@@ -662,7 +670,8 @@ def _already_good_lines(ceiling: int, result, *, new_alert: bool) -> list[str]:
     )
     lines = [
         title,
-        f"<blockquote>Testei em {result.corpus_size} posts reais dos seus canais (6 meses): "
+        f"<blockquote>Testei em {result.corpus_size} posts reais dos seus canais"
+        f"{_period_suffix(result)}: "
         "nenhum ajuste mudaria os avisos que você recebe.\n\n"
         + "\n".join(promo_tuning.summary_lines(result.before, ceiling))
         + "</blockquote>",
@@ -865,7 +874,7 @@ def _send_review_picker(db: sqlite3.Connection, bot: Bot, message_id: int | None
     rows.append((("↩️ Voltar", "home"),))
     bot.message(
         "<b>REVISAR / OTIMIZAR ALERTA</b>\n\n"
-        "Escolha um alerta para a IA auditar contra os últimos 6 meses dos seus canais:",
+        "Escolha um alerta para a IA auditar contra os posts reais dos seus canais:",
         message_id=message_id,
         reply_markup=keyboard(*rows),
         **HTML_OPTS,

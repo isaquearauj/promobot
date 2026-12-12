@@ -439,13 +439,17 @@ def render_channels(channels: Sequence[ChannelEntry]) -> list[str]:
 SEARCH_CAP = 20000
 
 
-async def search_period(client, query: str, since: datetime, source_ids: set[int]):
+async def search_period(
+    client, query: str, since: datetime, source_ids: set[int], *, limit: int | None = None
+):
     """Yield (entity, kind, item) for every post matching `query` since `since`, newest first.
 
     Only monitored chats (when known) and no private chats or users. Telegram's global
-    search is paged until the first message older than `since`.
+    search is paged until the first message older than `since`. `limit` stops after that
+    many posts from monitored chats, for samples that do not need the whole period.
     """
     seen = 0
+    kept = 0
     async for item in client.iter_messages(None, search=query, limit=SEARCH_CAP):
         if item.date and item.date < since:
             return
@@ -459,6 +463,9 @@ async def search_period(client, query: str, since: datetime, source_ids: set[int
         if kind == "user" or (source_ids and entity.id not in source_ids):
             continue
         yield entity, kind, item
+        kept += 1
+        if limit is not None and kept >= limit:
+            return
     if seen >= SEARCH_CAP:
         log.warning("search %r stopped at %d messages before reaching %s", query, seen, since)
 
@@ -564,7 +571,8 @@ def search_history(
     from . import promo_jobs
 
     resolved = resolve_sources_file(sources_file)
-    timeout = 70.0 if hours > 720 else 45.0
+    # The whole period is searched: 6 months of a popular product takes about 2 minutes.
+    timeout = 300.0 if hours > 720 else (120.0 if hours > 168 else 60.0)
     delegated = promo_jobs.submit_and_wait(
         state,
         "history",
@@ -604,6 +612,9 @@ def list_monitored_channels(
 
 CORPUS_DAYS = 180
 CORPUS_TEXT_LIMIT = 2500
+# The AI's sample: the newest posts of each search, up to 6 months back. Plenty to build
+# and test a rule, and quick enough to wait for in the chat.
+CORPUS_PER_QUERY = 1500
 
 
 def corpus_queries(label: str, aliases: Sequence[str]) -> tuple[str, ...]:
@@ -647,7 +658,9 @@ async def collect_corpus_with_client(
     seen: set[tuple[int, int]] = set()
     posts: list[dict] = []
     for query in corpus_queries(label, aliases):
-        async for entity, kind, item in search_period(client, query, since, source_ids):
+        async for entity, kind, item in search_period(
+            client, query, since, source_ids, limit=CORPUS_PER_QUERY
+        ):
             uid = (entity.id, item.id)
             if uid in seen:
                 continue
@@ -687,7 +700,7 @@ def collect_corpus(
             "aliases": list(aliases),
             "sources_file": str(resolved) if resolved else "",
         },
-        timeout=75.0,
+        timeout=180.0,
     )
     if delegated is not None:
         return list(delegated.get("posts") or [])
