@@ -69,10 +69,10 @@ project.
 - **AI suggestions and reviews.** These run only when an AI command is configured
   (`TGSEARCH_AI_CMD`), or, for existing installs, when an `agy` executable is found (see
   [AI review](#ai-review-optional)). Whatever provider your command uses then receives:
-  - for **Sugerir com IA**: the product name you typed and your price ceiling;
-  - for **/revisar**: the alert's name, ceiling and filters, price statistics, and up to 16
-    snippets of real posts from your watched chats in the last 6 months. Each snippet is the
-    post's first three lines, up to 140 characters, with its date and price.
+  - for **Sugerir com IA**, a new alert's suggestion and **/revisar**: the alert's name,
+    ceiling and filters, price statistics, and up to about 40 snippets of real posts from
+    your watched chats in the last 6 months (up to 220 characters each, with the price the
+    rule read). A second round, when needed, sends up to 16 more snippets.
 - **ntfy.** Each new alert (title, store, seller, price, payment, coupon, freight and links)
   is also sent to the ntfy server at `NTFY_URL`.
 
@@ -229,10 +229,19 @@ survive updates. Back the file up to keep them (see [Deploy on a VPS](#deploy-on
 
 ### AI review (optional)
 
-Two menu actions can ask an AI for help: **Sugerir com IA**, which proposes blocked words,
-search variations and a minimum price for a product, and **/revisar**, which audits an
-alert against 6 months of real posts from your chats and proposes better filters and,
-sometimes, a better ceiling. Nothing is applied until you tap a button.
+The AI helps build an alert's rule when you create it, from **Sugerir com IA** in an
+alert's filters, and from **/revisar**. All three work the same way:
+
+1. The bot searches your watched chats for the last 6 months of posts about the product,
+   including posts that write it differently.
+2. The AI sees real examples: what the rule catches, what its filters remove, and similar
+   posts it does not match. It is also told exactly how the bot compares words and numbers.
+3. Its proposal is replayed over those posts with the monitor's own matcher. If it stops
+   catching offers priced like the product, or still lets through prices far below the
+   median, those posts go back to the AI for a second, final answer.
+4. You see what the current rule and the proposal would have done with the same posts (how
+   many alerts, prices, what the filters remove) and choose. Nothing is applied until you
+   tap a button.
 
 The AI step is **optional and off by default**. Without it, alerts are created directly and
 the AI buttons explain how to turn it on. To use it, point `TGSEARCH_AI_CMD` at any
@@ -246,8 +255,8 @@ command-line tool that follows this contract:
 - It runs in an empty temporary directory, without tgsearch's own secrets in its
   environment: the bot token, `TGSEARCH_BOT_CHAT_ID`, the Telegram API credentials and the
   ntfy settings are removed. Variables like `GEMINI_API_KEY` pass through.
-- It must answer within 40 s for suggestions and 55 s for reviews, or within
-  `TGSEARCH_AI_TIMEOUT` seconds (5 to 600) if you set it.
+- It must answer within 75 s per round, or within `TGSEARCH_AI_TIMEOUT` seconds (5 to 600)
+  if you set it.
 
 Set the variables in the env file (`~/.config/tgsearch-watch/promobot.env`):
 
@@ -293,7 +302,7 @@ logged.
 
 **Before you turn it on**, two things to know:
 
-- **Privacy.** `/revisar` sends real post snippets to the AI provider; see the
+- **Privacy.** The AI receives real post snippets to the AI provider; see the
   [privacy model](#privacy-model).
 - **Trust.** The command runs as your user and can read your files, including the Telegram
   session. Those post snippets were written by strangers and could try to instruct the
@@ -333,7 +342,7 @@ Environment variables:
 | `TGSEARCH_AI_CMD` | `promo-menu` | AI command for suggestions and reviews ([contract](#ai-review-optional)). Unset: `agy` if installed, otherwise off. |
 | `TGSEARCH_AI_MODEL` | `promo-menu` | Model passed to `agy`. Default `gemini-4-neon-medium`. Other commands see it in their environment. |
 | `TGSEARCH_AI_EFFORT` | `promo-menu` | Effort passed to `agy`. Default `medium`. |
-| `TGSEARCH_AI_TIMEOUT` | `promo-menu` | Seconds to wait for the AI command (5–600). Default 40 for suggestions, 55 for reviews. |
+| `TGSEARCH_AI_TIMEOUT` | `promo-menu` | Seconds to wait for the AI command (5–600). Default 75 per round. |
 | `TGSEARCH_DISABLE_AI` | `promo-menu` | `1` turns the AI step off, whatever is installed. |
 | `NTFY_ENABLED` | `watch-live`, `watch` | `1` also sends alerts to ntfy. |
 | `NTFY_URL` | same | ntfy server base URL, such as `https://ntfy.sh`. |
@@ -792,7 +801,8 @@ src/tgsearch/
   promo_menu.py      private Telegram menu for managing alerts
   promo_history.py   history searches, channel list and review evidence; sources file
   promo_jobs.py      SQLite job queue between promo-menu and watch-live
-  promo_ai.py        optional AI suggestions and reviews through TGSEARCH_AI_CMD
+  promo_ai.py        optional AI rule tuning through TGSEARCH_AI_CMD
+  promo_tuning.py    replays a rule over real posts and reports what it catches and misses
   sources/export.py  Telegram Desktop JSON reader
   sources/live.py    Telethon reader: dialogs, global search, per-chat search
 tests/               pytest suite and JSON fixtures
