@@ -11,7 +11,7 @@ from decimal import Decimal
 from .dedupe import dedupe
 from .extract import extract_offer
 from .models import Message, Offer
-from .textutil import normalize
+from .textutil import normalize, words_only
 
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.\s]\d{3})+|\d{4,}")
 # "12x", "12 x" and "12×" after a bare number are installment counts, not the product.
@@ -28,6 +28,9 @@ def _word_pattern(word: str, *, last: bool) -> str:
     pattern = re.escape(word)
     if last and word.isdigit():
         pattern += _NOT_INSTALLMENT
+    if word.isalpha() and len(word) <= 2:
+        # "ti", "xt", "lg": too short to match by prefix ("ti" would match "tipo").
+        pattern += r"(?!\w)"
     return pattern
 
 
@@ -51,7 +54,7 @@ class Query:
         self._exclude = [_term_pattern(t) for t in self.exclude if t.strip()]
 
     def matches(self, text: str) -> bool:
-        norm = normalize(text)
+        norm = normalize(words_only(text))
         if any(p.search(norm) for p in self._exclude):
             return False
         if not self._include:

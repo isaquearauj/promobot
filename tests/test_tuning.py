@@ -302,3 +302,28 @@ def test_new_alert_needs_no_filters_when_the_name_alone_is_enough(monkeypatch, t
     promo_menu.handle_action(db, bot, "confirm", 9, **paths)
     (alert,) = promo_menu.alerts(db)
     assert alert.filter_config()["exclude"] == []
+
+
+def test_links_and_channel_footers_do_not_match_product_words():
+    from tgsearch.search import Query
+
+    post = (
+        "RTX 5060 Palit White OC 8GB\nR$ 2696\n✅ https://tidd.ly/4aofgol\n"
+        "⚡ Se liga nos outros canais ⚡\n💻 Só notebooks: https://t.me/cacadordenotebook\n"
+        "📱 Só smartphones: t.me/cacadordesmartphones"
+    )
+    # "ti" hid in the link ("4aofgol" has none, but "tidd" starts with ti).
+    assert not Query(terms=["rtx", "5060", "ti"]).matches(post)
+    # The footer advertises a notebook channel: the post is still a graphics card.
+    assert Query(terms=["rtx", "5060"], exclude=["notebook"]).matches(post)
+    assert not Query(terms=["rtx", "5060"], exclude=["notebook"]).matches(
+        "Notebook Acer Nitro RTX 5060\nR$ 6899\nhttps://amzn.to/x"
+    )
+
+
+def test_short_words_match_whole_words_only():
+    from tgsearch.search import Query
+
+    assert Query(terms=["rtx", "5060", "ti"]).matches("Placa RTX 5060 Ti 16GB")
+    assert not Query(terms=["ti"]).matches("Cabo tipo-C")
+    assert Query(terms=["ssd"]).matches("SSDs em promoção")  # longer words keep prefixes
