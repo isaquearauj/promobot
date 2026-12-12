@@ -13,11 +13,29 @@ from .extract import extract_offer
 from .models import Message, Offer
 from .textutil import normalize
 
+_THOUSANDS = re.compile(r"\d{1,3}(?:[.\s]\d{3})+|\d{4,}")
+# "12x", "12 x" and "12×" after a bare number are installment counts, not the product.
+_NOT_INSTALLMENT = r"(?!\s?[x×](?![a-z]))"
+
+
+def _word_pattern(word: str, *, last: bool) -> str:
+    if _THOUSANDS.fullmatch(word):
+        # "9000", "9.000" and "9 000" are the same number in deal posts.
+        digits = re.sub(r"\D", "", word)
+        head, rest = digits[: len(digits) % 3 or 3], digits[len(digits) % 3 or 3 :]
+        groups = [head] + [rest[i : i + 3] for i in range(0, len(rest), 3)]
+        return r"[.\s]?".join(groups)
+    pattern = re.escape(word)
+    if last and word.isdigit():
+        pattern += _NOT_INSTALLMENT
+    return pattern
+
 
 def _term_pattern(term: str) -> re.Pattern[str]:
     # Prefix match on word start: "note" matches "notebook" but not "keynote".
     words = normalize(term).split()
-    return re.compile(r"(?<!\w)" + r"\s+".join(re.escape(w) for w in words))
+    parts = [_word_pattern(w, last=i == len(words) - 1) for i, w in enumerate(words)]
+    return re.compile(r"(?<!\w)" + r"\s+".join(parts))
 
 
 @dataclass

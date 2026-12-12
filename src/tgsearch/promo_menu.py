@@ -550,8 +550,124 @@ def _show_channels(
         bot.message(chunk, reply_markup=nav if is_last else None, **HTML_OPTS)
 
 
+def _run_tuning(
+    db: sqlite3.Connection,
+    bot: Bot,
+    message_id: int,
+    header: str,
+    label: str,
+    ceiling: int,
+    cfg: dict,
+    *,
+    state_path: Path | None,
+    sources_file: Path | None,
+    session: Path | None,
+):
+    """Collect real posts, let the AI propose a rule, and test it. None when the AI fails."""
+    from . import promo_ai, promo_history, promo_tuning
+
+    def progress(step: str) -> None:
+        bot.message(
+            f"{header}\n\n<blockquote>{step}</blockquote>", message_id=message_id, **HTML_OPTS
+        )
+        db.commit()
+
+    corpus: list = []
+    if state_path is not None:
+        progress("🔎 Buscando como seus canais anunciam esse produto (6 meses)…")
+        try:
+            raw = promo_history.collect_corpus(
+                state_path,
+                label,
+                list(cfg.get("aliases") or []),
+                sources_file=sources_file,
+                session=session,
+            )
+            corpus = [promo_tuning.CorpusPost.from_dict(item) for item in raw]
+        except Exception as exc:
+            print(f"promo_tune corpus warning: {exc}", file=sys.stderr, flush=True)
+    progress(
+        f"🤖 IA montando a regra com {len(corpus)} posts reais e testando cada proposta…"
+        if corpus
+        else "🤖 Nenhum post encontrado nos seus canais; IA montando a regra pelo produto…"
+    )
+    return promo_ai.tune_alert(label, ceiling, cfg, corpus)
+
+
+def _tuning_report(label: str, ceiling: int, result) -> list[str]:
+    from . import promo_tuning
+
+    proposal = result.proposal
+    lines: list[str] = []
+    diag = [escape(proposal.summary)] if proposal.summary else []
+    if proposal.market_note:
+        diag.append(f"<i>{escape(proposal.market_note)}</i>")
+    if diag:
+        lines += ["🤖 <b>Diagnóstico</b>", "<blockquote>" + "\n\n".join(diag) + "</blockquote>"]
+    rule = []
+    if proposal.aliases:
+        rule.append(f"• <b>Variações:</b> {escape(', '.join(proposal.aliases))}")
+    if proposal.exclude:
+        rule.append(f"• <b>Bloquear:</b> {escape(', '.join(proposal.exclude))}")
+    if proposal.include:
+        rule.append(f"• <b>Obrigatórias:</b> {escape(', '.join(proposal.include))}")
+    if proposal.min_price:
+        rule.append(f"• <b>Preço mínimo:</b> {money(proposal.min_price)}")
+    if proposal.suggested_ceiling:
+        rule.append(f"• <b>Teto sugerido:</b> {money(proposal.suggested_ceiling)}")
+    if rule:
+        lines += [
+            "",
+            "✨ <b>Regra sugerida</b>",
+            "<blockquote>" + "\n".join(rule) + "</blockquote>",
+        ]
+    if result.corpus_size:
+        gained, lost = promo_tuning.compare(result.before, result.after)
+        lines += [
+            "",
+            f"🧪 <b>Testada em {result.corpus_size} posts reais dos seus canais (6 meses)</b>",
+            "<blockquote><b>Como está:</b>\n"
+            + "\n".join(promo_tuning.summary_lines(result.before, ceiling))
+            + "\n\n<b>Com a sugestão:</b>\n"
+            + "\n".join(promo_tuning.summary_lines(result.after, ceiling))
+            + f"\n\n• Diferença: +{len(gained)} ofertas novas, −{len(lost)} deixam de ser pegas"
+            + "</blockquote>",
+        ]
+    else:
+        lines += [
+            "",
+            "<i>Sem posts nos seus canais para testar: regra baseada no produto.</i>",
+        ]
+    return lines
+
+
+def _store_proposal(db: sqlite3.Connection, key: str, result) -> None:
+    proposal = result.proposal
+    put(
+        db,
+        key,
+        json.dumps(
+            {
+                "aliases": proposal.aliases,
+                "exclude": proposal.exclude,
+                "include": proposal.include,
+                "min_price": proposal.min_price,
+                "suggested_ceiling": proposal.suggested_ceiling,
+            },
+            ensure_ascii=False,
+        ),
+    )
+
+
 def _prompt_new_alert_confirmation(
-    db: sqlite3.Connection, bot: Bot, label: str, ceiling_cents: int
+    db: sqlite3.Connection,
+    bot: Bot,
+    label: str,
+    ceiling_cents: int,
+    *,
+    state_path: Path | None = None,
+    sources_file: Path | None = None,
+    session: Path | None = None,
 ) -> None:
     from . import promo_ai
 
@@ -562,63 +678,57 @@ def _prompt_new_alert_confirmation(
         _send_plain_confirmation(bot, label, ceiling_cents, None)
         return
 
-    loading = bot.message(
-        (
-            "<b>NOVO ALERTA</b>\n\n"
-            f"📦 <b>Produto:</b> {escape(label)}\n"
-            f"🎯 <b>Teto:</b> {money(ceiling_cents)}\n\n"
-            "<blockquote>🤖 Analisando o produto para sugerir filtros…</blockquote>"
-        ),
-        **HTML_OPTS,
+    header = (
+        "<b>NOVO ALERTA</b>\n\n"
+        f"📦 <b>Produto:</b> {escape(label)}\n"
+        f"🎯 <b>Teto:</b> {money(ceiling_cents)}"
     )
+    loading = bot.message(header, **HTML_OPTS)
     mid = loading["message_id"]
-    db.commit()
-    suggestion = promo_ai.suggest_filters(label, ceiling_cents)
-
-    if suggestion is not None:
-        put(
-            db,
-            "ai_suggestion",
-            json.dumps(
-                {
-                    "aliases": list(suggestion.aliases or []),
-                    "exclude": suggestion.exclude,
-                    "min_price": suggestion.min_price,
-                    "tip": suggestion.tip,
-                },
-                ensure_ascii=False,
-            ),
-        )
-        ai_lines: list[str] = []
-        if suggestion.aliases:
-            ai_lines.append(f"• <b>Variações:</b> {escape(', '.join(suggestion.aliases))}")
-        if suggestion.exclude:
-            ai_lines.append(f"• <b>Bloquear:</b> {escape(', '.join(suggestion.exclude))}")
-        if suggestion.min_price > 0:
-            ai_lines.append(f"• <b>Preço mínimo:</b> {money(suggestion.min_price)}")
-        if suggestion.tip:
-            ai_lines.append(f"• <i>{escape(suggestion.tip)}</i>")
-        body = (
-            "<b>CONFIRMAR NOVO ALERTA</b>\n\n"
-            f"📦 <b>Produto:</b> {escape(label)}\n"
-            f"🎯 <b>Teto:</b> {money(ceiling_cents)}\n\n"
-            "🤖 <b>Filtros sugeridos pela IA</b>\n"
-            "<blockquote>" + "\n".join(ai_lines) + "</blockquote>\n\n"
-            "Como deseja criar este alerta?"
-        )
-        bot.message(
-            body,
-            message_id=mid,
-            reply_markup=keyboard(
-                (("✅ Usar filtros sugeridos", "confirm_ai"),),
-                (("📝 Texto puro (sem bloqueios)", "confirm_raw"),),
-                (("❌ Cancelar", "home"),),
-            ),
-            **HTML_OPTS,
-        )
+    result = _run_tuning(
+        db,
+        bot,
+        mid,
+        header,
+        label,
+        ceiling_cents,
+        dict(DEFAULT_FILTERS),
+        state_path=state_path,
+        sources_file=sources_file,
+        session=session,
+    )
+    if result is None:
+        _send_plain_confirmation(bot, label, ceiling_cents, mid)
         return
 
-    _send_plain_confirmation(bot, label, ceiling_cents, mid)
+    _store_proposal(db, "ai_suggestion", result)
+    rows = [(("✅ Usar regra sugerida", "confirm_ai"),)]
+    if result.proposal.suggested_ceiling:
+        rows.append(
+            ((f"🎯 Regra + teto {money(result.proposal.suggested_ceiling)}", "confirm_ai_ceiling"),)
+        )
+    rows += [(("📝 Só o nome (sem filtros)", "confirm_raw"),), (("❌ Cancelar", "home"),)]
+    body = "\n".join(
+        [
+            "<b>CONFIRMAR NOVO ALERTA</b>",
+            "",
+            f"📦 <b>Produto:</b> {escape(label)}",
+            f"🎯 <b>Teto:</b> {money(ceiling_cents)}",
+            "",
+        ]
+        + _tuning_report(label, ceiling_cents, result)
+    )
+    bot.message(_fit(body), message_id=mid, reply_markup=keyboard(*rows), **HTML_OPTS)
+
+
+def _fit(body: str, limit: int = 4000) -> str:
+    """Telegram caps a message at 4096 characters."""
+    if len(body) <= limit:
+        return body
+    cut = body[:limit].rsplit("\n", 1)[0]
+    if cut.count("<blockquote>") > cut.count("</blockquote>"):
+        cut += "</blockquote>"
+    return cut + "\n…"
 
 
 def _send_plain_confirmation(
@@ -649,7 +759,7 @@ def _create_pending_alert(db: sqlite3.Connection, bot: Bot, message_id: int, mod
     if mode == "raw":
         filters_dict = dict(PURE_TEXT_FILTERS)
         status = "Alerta criado em modo texto puro."
-    elif mode == "ai":
+    elif mode in {"ai", "ai_ceiling"}:
         raw_ai = get(db, "ai_suggestion")
         if raw_ai:
             try:
@@ -658,8 +768,11 @@ def _create_pending_alert(db: sqlite3.Connection, bot: Bot, message_id: int, mod
                 filters_dict["require_url"] = False
                 filters_dict["aliases"] = list(ai.get("aliases") or [])
                 filters_dict["exclude"] = list(ai.get("exclude") or [])
+                filters_dict["include"] = list(ai.get("include") or [])
                 filters_dict["min_price"] = int(ai.get("min_price") or 0)
-                status = "Alerta criado com filtros da IA."
+                status = "Alerta criado com a regra testada pela IA."
+                if mode == "ai_ceiling" and int(ai.get("suggested_ceiling") or 0) > 0:
+                    ceiling_cents = int(ai["suggested_ceiling"])
             except (ValueError, TypeError):
                 filters_dict = {}
 
@@ -671,68 +784,6 @@ def _create_pending_alert(db: sqlite3.Connection, bot: Bot, message_id: int, mod
     put(db, "ai_suggestion", "")
     alert = next(a for a in alerts(db) if a.product == product)
     details(bot, alert, message_id, status)
-
-
-def _suggest_filters_for_existing(
-    db: sqlite3.Connection, bot: Bot, alert: Alert, message_id: int
-) -> None:
-    from . import promo_ai
-
-    if not promo_ai.enabled():
-        filter_menu(bot, alert, message_id, AI_OFF_NOTICE)
-        return
-    bot.message(
-        (
-            "<b>FILTROS DO ALERTA</b>\n\n"
-            f"📦 <b>Produto:</b> {escape(alert.label)}\n\n"
-            "<blockquote>🤖 Analisando o produto com IA…</blockquote>"
-        ),
-        message_id=message_id,
-        **HTML_OPTS,
-    )
-    db.commit()
-    suggestion = promo_ai.suggest_filters(alert.label, alert.ceiling)
-    if suggestion is None:
-        filter_menu(
-            bot,
-            alert,
-            message_id,
-            "Não consegui gerar sugestão agora. Configure manualmente abaixo.",
-        )
-        return
-    put(
-        db,
-        f"ai_existing:{alert.id}",
-        json.dumps(
-            {
-                "exclude": suggestion.exclude,
-                "min_price": suggestion.min_price,
-                "tip": suggestion.tip,
-            },
-            ensure_ascii=False,
-        ),
-    )
-    ai_lines: list[str] = []
-    if suggestion.exclude:
-        ai_lines.append(f"• <b>Bloquear:</b> {escape(', '.join(suggestion.exclude))}")
-    if suggestion.min_price > 0:
-        ai_lines.append(f"• <b>Preço mínimo:</b> {money(suggestion.min_price)}")
-    if suggestion.tip:
-        ai_lines.append(f"• <i>{escape(suggestion.tip)}</i>")
-    bot.message(
-        (
-            "<b>SUGESTÃO DE FILTROS (IA)</b>\n\n"
-            f"📦 <b>Produto:</b> {escape(alert.label)}\n\n"
-            "<blockquote>" + "\n".join(ai_lines) + "</blockquote>\n\n"
-            "Deseja aplicar esses filtros?"
-        ),
-        message_id=message_id,
-        reply_markup=keyboard(
-            (("✅ Aplicar filtros da IA", f"flt_ai_apply:{alert.id}"),),
-            (("↩️ Voltar", f"filters:{alert.id}"),),
-        ),
-        **HTML_OPTS,
-    )
 
 
 def _send_ai_off(bot: Bot, message_id: int | None) -> None:
@@ -779,51 +830,42 @@ def _run_alert_review(
     state_path: Path | None,
     sources_file: Path | None,
     session: Path | None,
+    message_id: int | None = None,
 ) -> None:
-    from . import promo_ai, promo_history
+    from . import promo_ai
 
     if not promo_ai.enabled():
-        _send_ai_off(bot, None)
+        _send_ai_off(bot, message_id)
         return
     alert = next((a for a in alerts(db) if a.id == alert_id), None)
     if alert is None:
         bot.message("⚠️ Alerta não encontrado.", reply_markup=HOME, **HTML_OPTS)
         return
 
-    loading = bot.message(
-        (
-            "<b>REVISÃO DE ALERTA (IA)</b>\n\n"
-            f"📦 <b>Produto:</b> {escape(alert.label)}\n"
-            f"🎯 <b>Teto atual:</b> {money(alert.ceiling)}\n\n"
-            "<blockquote>🤖 Analisando últimos 6 meses dos seus canais e "
-            "revisando filtros com IA…</blockquote>"
-        ),
-        **HTML_OPTS,
+    header = (
+        "<b>REVISÃO DO ALERTA (IA)</b>\n\n"
+        f"📦 <b>Produto:</b> {escape(alert.label)}\n"
+        f"🎯 <b>Teto atual:</b> {money(alert.ceiling)}"
     )
-    mid = loading["message_id"]
-    db.commit()
-
-    audit_data: dict = {"stats": {}, "matched_samples": [], "missed_samples": []}
-    if state_path is not None:
-        try:
-            audit_data = promo_history.audit_alert_for_review(
-                state_path, alert, sources_file=sources_file, session=session
-            )
-        except Exception as exc:
-            print(f"promo_review audit warning: {exc}", file=sys.stderr, flush=True)
-
-    review = promo_ai.review_alert(
-        alert.label, alert.product, alert.ceiling, alert.filter_config(), audit_data
+    if message_id is None:
+        message_id = bot.message(header, **HTML_OPTS)["message_id"]
+    result = _run_tuning(
+        db,
+        bot,
+        message_id,
+        header,
+        alert.label,
+        alert.ceiling,
+        alert.filter_config(),
+        state_path=state_path,
+        sources_file=sources_file,
+        session=session,
     )
-    if review is None:
+    if result is None:
         bot.message(
-            (
-                "<b>REVISÃO DE ALERTA (IA)</b>\n\n"
-                f"📦 <b>Produto:</b> {escape(alert.label)}\n\n"
-                "<blockquote>⚠️ Não consegui concluir a revisão com IA agora. "
-                "Tente novamente em instantes.</blockquote>"
-            ),
-            message_id=mid,
+            header + "\n\n<blockquote>⚠️ A IA não respondeu agora. Tente de novo em "
+            "instantes.</blockquote>",
+            message_id=message_id,
             reply_markup=keyboard(
                 (("🔄 Tentar novamente", f"review_run:{alert.id}"), ("🏠 Menu", "home_new"))
             ),
@@ -831,83 +873,22 @@ def _run_alert_review(
         )
         return
 
-    put(
-        db,
-        f"review_proposal:{alert.id}",
-        json.dumps(
-            {
-                "aliases": review.aliases,
-                "exclude": review.exclude,
-                "include": review.include,
-                "min_price": review.min_price,
-                "suggested_ceiling": review.suggested_ceiling,
-            },
-            ensure_ascii=False,
-        ),
-    )
-
-    badge_map = {
+    _store_proposal(db, f"review_proposal:{alert.id}", result)
+    badge = {
         "otimo": "✅ <b>Status:</b> Bem configurado",
         "pode_melhorar": "✨ <b>Status:</b> Pode melhorar",
         "atencao": "⚠️ <b>Status:</b> Atenção recomendada",
-    }
-    stats = audit_data.get("stats") or {}
-    lines = [
-        "<b>REVISÃO DO ALERTA (IA)</b>",
-        "",
-        f"📦 <b>Produto:</b> {escape(alert.label)}",
-        f"🎯 <b>Teto atual:</b> {money(alert.ceiling)}",
-        badge_map.get(review.status, "✨ <b>Status:</b> Revisado"),
-        "",
-    ]
-    if stats.get("total"):
-        lines.append(
-            "<b>Nos seus canais (6 meses)</b>\n"
-            "<blockquote>"
-            f"• <b>Posts analisados:</b> {stats['total']} "
-            f"({stats.get('matched', 0)} casaram · {stats.get('missed', 0)} filtrados)\n"
-            f"• <b>Preços vistos:</b> menor {stats.get('min_brl', 'N/A')} · "
-            f"mediana {stats.get('median_brl', 'N/A')} · maior {stats.get('max_brl', 'N/A')}"
-            "</blockquote>"
-        )
-    else:
-        lines.append(
-            "<b>Nos seus canais (6 meses)</b>\n"
-            "<blockquote>Nenhum post recente encontrado nos canais — revisão baseada no "
-            "mercado e nos padrões do produto.</blockquote>"
-        )
-
-    diag_lines = [escape(review.summary)]
-    if review.market_note:
-        diag_lines.append(f"<i>{escape(review.market_note)}</i>")
-    lines.append("")
-    lines.append("🤖 <b>Diagnóstico</b>\n<blockquote>" + "\n\n".join(diag_lines) + "</blockquote>")
-
-    prop_lines: list[str] = []
-    if review.aliases:
-        prop_lines.append(f"• <b>Variações de busca:</b> {escape(', '.join(review.aliases))}")
-    if review.exclude:
-        prop_lines.append(f"• <b>Bloquear:</b> {escape(', '.join(review.exclude))}")
-    if review.include:
-        prop_lines.append(f"• <b>Obrigatórias:</b> {escape(', '.join(review.include))}")
-    if review.min_price > 0:
-        prop_lines.append(f"• <b>Preço mínimo:</b> {money(review.min_price)}")
-    if review.suggested_ceiling > 0:
-        prop_lines.append(f"• <b>Teto sugerido:</b> {money(review.suggested_ceiling)}")
-    if prop_lines:
-        lines.append("")
-        lines.append(
-            "✨ <b>Otimização sugerida</b>\n<blockquote>" + "\n".join(prop_lines) + "</blockquote>"
-        )
+    }.get(result.proposal.status, "✨ <b>Status:</b> Revisado")
+    body = "\n".join([header, badge, ""] + _tuning_report(alert.label, alert.ceiling, result))
 
     rows: list[tuple[tuple[str, str], ...]] = [
-        (("✅ Aplicar filtros sugeridos", f"review_apply:{alert.id}:filters"),),
+        (("✅ Aplicar regra sugerida", f"review_apply:{alert.id}:filters"),),
     ]
-    if review.suggested_ceiling > 0:
+    if result.proposal.suggested_ceiling > 0:
         rows.append(
             (
                 (
-                    f"🎯 Aplicar filtros + teto {money(review.suggested_ceiling)}",
+                    f"🎯 Regra + teto {money(result.proposal.suggested_ceiling)}",
                     f"review_apply:{alert.id}:all",
                 ),
             )
@@ -915,12 +896,11 @@ def _run_alert_review(
     rows.append(
         (
             ("📆 Histórico 6 meses", f"hist_run:{alert.id}:4320"),
-            ("✨ Revisar outro", "review_new"),
+            ("↩️ Alerta", f"view:{alert.id}"),
         )
     )
     rows.append((("🏠 Menu", "home_new"),))
-
-    bot.message("\n".join(lines), message_id=mid, reply_markup=keyboard(*rows), **HTML_OPTS)
+    bot.message(_fit(body), message_id=message_id, reply_markup=keyboard(*rows), **HTML_OPTS)
 
 
 def _apply_alert_review(
@@ -1061,7 +1041,15 @@ def handle(
             )
             return
         if step == "new_cap":
-            _prompt_new_alert_confirmation(db, bot, get(db, "label"), cents(amount))
+            _prompt_new_alert_confirmation(
+                db,
+                bot,
+                get(db, "label"),
+                cents(amount),
+                state_path=state_path,
+                sources_file=sources_file,
+                session=session,
+            )
             return
         alert_id = int(step.split(":", 1)[1])
         alert = next((a for a in alerts(db) if a.id == alert_id), None)
@@ -1225,8 +1213,16 @@ def handle_action(
     elif match := re.fullmatch(r"hist_above:(\d+):(\d+)", action):
         put(db, "step", "")
         _show_above_page(db, bot, match.group(1), int(match.group(2)))
-    elif action in {"confirm", "confirm_ai", "confirm_raw"} and get(db, "step") == "confirm":
-        mode = {"confirm": "default", "confirm_ai": "ai", "confirm_raw": "raw"}[action]
+    elif (
+        action in {"confirm", "confirm_ai", "confirm_ai_ceiling", "confirm_raw"}
+        and get(db, "step") == "confirm"
+    ):
+        mode = {
+            "confirm": "default",
+            "confirm_ai": "ai",
+            "confirm_ai_ceiling": "ai_ceiling",
+            "confirm_raw": "raw",
+        }[action]
         _create_pending_alert(db, bot, message_id, mode)
     elif match := re.fullmatch(r"filters:(\d+)", action):
         put(db, "step", "")
@@ -1235,24 +1231,15 @@ def handle_action(
             filter_menu(bot, alert, message_id)
     elif match := re.fullmatch(r"flt_ai:(\d+)", action):
         put(db, "step", "")
-        alert = next((a for a in alerts(db) if a.id == int(match.group(1))), None)
-        if alert is not None:
-            _suggest_filters_for_existing(db, bot, alert, message_id)
-    elif match := re.fullmatch(r"flt_ai_apply:(\d+)", action):
-        put(db, "step", "")
-        alert = next((a for a in alerts(db) if a.id == int(match.group(1))), None)
-        raw_ai = get(db, f"ai_existing:{match.group(1)}")
-        if alert is not None and raw_ai:
-            ai = json.loads(raw_ai)
-            cfg = alert.filter_config()
-            cfg["exclude"] = list(dict.fromkeys(cfg["exclude"] + list(ai.get("exclude") or [])))[
-                :15
-            ]
-            if ai.get("min_price"):
-                cfg["min_price"] = int(ai["min_price"])
-            save_filters(db, alert.id, cfg)
-            updated = next(a for a in alerts(db) if a.id == alert.id)
-            filter_menu(bot, updated, message_id, "Filtros da IA aplicados.")
+        _run_alert_review(
+            db,
+            bot,
+            int(match.group(1)),
+            state_path=state_path,
+            sources_file=sources_file,
+            session=session,
+            message_id=message_id,
+        )
     elif match := re.fullmatch(r"flt_reset:(\d+)", action):
         put(db, "step", "")
         alert = next((a for a in alerts(db) if a.id == int(match.group(1))), None)

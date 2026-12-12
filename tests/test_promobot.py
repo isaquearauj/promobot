@@ -506,14 +506,28 @@ class PromoBotTests(unittest.TestCase):
         self.assertEqual(o_ml.store, "mercadolivre")
 
         # 3. AI-suggested alert creation: choice between AI filters and pure text
-        fake_sugg = promo_ai.FilterSuggestion(
-            exclude=["cooler", "kit upgrade", "pc gamer"],
-            min_price=60000,
-            tip="Evita coolers baratos e PCs montados.",
+        from tgsearch import promo_tuning
+
+        fake_sugg = promo_ai.TuneResult(
+            promo_ai.Proposal(
+                aliases=[],
+                exclude=["water cooler", "kit upgrade", "pc gamer"],
+                include=[],
+                min_price=60000,
+                suggested_ceiling=0,
+                status="pode_melhorar",
+                summary="Evita coolers baratos e PCs montados.",
+                market_note="",
+            ),
+            {},
+            promo_tuning.Evaluation(),
+            promo_tuning.Evaluation(),
+            1,
+            0,
         )
         with (
             mock.patch.object(promo_ai, "enabled", return_value=True),
-            mock.patch.object(promo_ai, "suggest_filters", return_value=fake_sugg),
+            mock.patch.object(promo_ai, "tune_alert", return_value=fake_sugg),
         ):
             promo_menu.handle_action(self.db, self.bot, "new", 60)
             promo_menu.handle(
@@ -526,11 +540,11 @@ class PromoBotTests(unittest.TestCase):
                 self.bot,
                 {"message": {"chat": {"type": "private", "id": 123}, "text": "1800"}},
             )
-            self.assertIn("Filtros sugeridos pela IA", self.bot.messages[-1][0])
+            self.assertIn("Regra sugerida", self.bot.messages[-1][0])
             promo_menu.handle_action(self.db, self.bot, "confirm_ai", 61)
             created = next(a for a in promo_menu.alerts(self.db) if a.label == "Ryzen 7 5800X3D")
             cfg = created.filter_config()
-            self.assertEqual(cfg["exclude"], ["cooler", "kit upgrade", "pc gamer"])
+            self.assertEqual(cfg["exclude"], ["water cooler", "kit upgrade", "pc gamer"])
             self.assertEqual(cfg["min_price"], 60000)
 
         # min_price blocks R$ 150 cooler even without matching an exclude word
@@ -706,19 +720,28 @@ class PromoBotTests(unittest.TestCase):
 
         # 3. /revisar + review_run + review_apply updates filters & optional ceiling
         rx = promo_menu.alerts(self.db)[0]
-        fake_rev = promo_ai.AlertReview(
-            status="pode_melhorar",
-            summary="Adicione variações de busca e preço mínimo.",
-            market_note="Teto dentro do mercado.",
-            aliases=["rx7600"],
-            exclude=["notebook", "pc gamer"],
-            include=[],
-            min_price=70000,
-            suggested_ceiling=165000,
+        from tgsearch import promo_tuning
+
+        fake_rev = promo_ai.TuneResult(
+            promo_ai.Proposal(
+                aliases=["rx7600"],
+                exclude=["notebook", "pc gamer"],
+                include=[],
+                min_price=70000,
+                suggested_ceiling=165000,
+                status="pode_melhorar",
+                summary="Adicione variações de busca e preço mínimo.",
+                market_note="Teto dentro do mercado.",
+            ),
+            {},
+            promo_tuning.Evaluation(),
+            promo_tuning.Evaluation(),
+            1,
+            0,
         )
         with (
             mock.patch.object(promo_ai, "enabled", return_value=True),
-            mock.patch.object(promo_ai, "review_alert", return_value=fake_rev),
+            mock.patch.object(promo_ai, "tune_alert", return_value=fake_rev),
         ):
             promo_menu.handle_action(self.db, self.bot, f"review_run:{rx.id}", 90)
             self.assertIn("REVISÃO DO ALERTA (IA)", self.bot.messages[-1][0])

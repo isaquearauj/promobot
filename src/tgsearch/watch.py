@@ -13,7 +13,7 @@ import time
 import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -305,74 +305,109 @@ def alert_segment(message: Message, profile: Profile) -> Message:
     return replace(message, text=segment, urls=urls)
 
 
+@dataclass(frozen=True)
+class Rejection:
+    """Why a post did not become an offer for an alert (shown to the user and to the AI)."""
+
+    code: str  # ended, used, include, exclude, name, no_price, no_url, min_price, ceiling
+    detail: str = ""
+    price: int = 0  # centavos, when the post had a readable price
+
+
+def _first_missing(words: Sequence[str], text: str) -> str:
+    return next((w for w in words if not Query(terms=[w]).matches(text)), "")
+
+
+def _first_hit(words: Sequence[str], text: str) -> str:
+    return next((w for w in words if not Query(exclude=[w]).matches(text)), "")
+
+
+def _missing_name_words(alert: promo_menu.Alert, text: str) -> str:
+    return " ".join(w for w in alert.label.split() if not Query(terms=[w]).matches(text))
+
+
+def evaluate_alert(
+    message: Message,
+    kind: str,
+    alert: promo_menu.Alert,
+    profile: Profile,
+) -> promo_delivery.Offer | Rejection:
+    """The offer this post makes for this alert, or the reason it makes none."""
+    full_plain = normalize(message.text)  # normalize already ignores invisible characters
+    restocked = bool(RESTOCK.search(full_plain))
+    if not restocked and ENDED_OFFER.search(full_plain):
+        return Rejection("ended")
+    whole = replace(message, text=strip_invisible(message.text))
+    message = alert_segment(whole, profile)
+    shipping = promo_shipping(message.text)
+    plain = normalize(message.text)
+    cfg = alert.filter_config()
+    if cfg["block_used"] and USED_CONDITION.search(plain):
+        return Rejection("used")
+    if cfg["include"] and not Query(terms=cfg["include"]).matches(message.text):
+        return Rejection("include", _first_missing(cfg["include"], message.text))
+    if cfg["exclude"] and not Query(exclude=cfg["exclude"]).matches(message.text):
+        return Rejection("exclude", _first_hit(cfg["exclude"], message.text))
+    if profile.classify(message.text).reason == "no_target_model":
+        return Rejection("name", _missing_name_words(alert, message.text))
+    if not offer_filter(profile)(message, kind):
+        return Rejection("no_price")
+    post = build_post(message, profile)
+    if not post.cls.usable or post.cls.model not in {alert.product, "query"}:
+        return Rejection("name", _missing_name_words(alert, message.text))
+    if cfg["require_url"] and not post.url:
+        return Rejection("no_url")
+    payments = _extract_promo_payments(post, profile.plausible)
+    if not payments:
+        return Rejection("no_price")
+    best = payments[0]
+    price = promo_delivery.cents(best.amount)
+    min_price = int(cfg.get("min_price") or 0)
+    if min_price and price < min_price:
+        return Rejection("min_price", price=price)
+    if price + (shipping or 0) > alert.ceiling:
+        return Rejection("ceiling", price=price + (shipping or 0))
+    store_name = promo_store(post)
+    store_key = normalize(store_name) or post.url or message.link
+    coupons = list(dict.fromkeys(coupon.upper() for coupon in post.terms.coupons))
+    key = json.dumps([alert.product, store_key, sorted(coupons)], ensure_ascii=False)
+    posts = {message.link: message.chat} if message.link else {}
+    seller_match = SELLER.search(message.text)
+    seller = seller_match.group(1).strip(" .:-") if seller_match else ""
+
+    payment_method = PROMO_METHOD_LABELS.get(best.method, "")
+    installment_points = [p for p in payments if p.method == "installments"]
+    installments = promo_installment_text(installment_points[0]) if installment_points else ""
+    other_payments = [promo_payment(p) for p in payments[1:] if p.method != "installments"]
+
+    return promo_delivery.Offer(
+        key,
+        alert.label,
+        store_name,
+        price,
+        [promo_payment(p) for p in payments],
+        coupons,
+        shipping,
+        post.url,
+        posts,
+        seller,
+        restocked,
+        payment_method,
+        installments,
+        other_payments,
+        extract_item_name(message.text, alert.label),
+    )
+
+
 def promo_matches(
     message: Message,
     kind: str,
     targets: Sequence[tuple[promo_menu.Alert, Profile]],
 ) -> Iterator[promo_delivery.Offer]:
-    full_plain = normalize(message.text)  # normalize already ignores invisible characters
-    restocked = bool(RESTOCK.search(full_plain))
-    if not restocked and ENDED_OFFER.search(full_plain):
-        return
-    whole = replace(message, text=strip_invisible(message.text))
     for alert, profile in targets:
-        message = alert_segment(whole, profile)
-        shipping = promo_shipping(message.text)
-        plain = normalize(message.text)
-        cfg = alert.filter_config()
-        if cfg["block_used"] and USED_CONDITION.search(plain):
-            continue
-        if cfg["include"] and not Query(terms=cfg["include"]).matches(message.text):
-            continue
-        if cfg["exclude"] and not Query(exclude=cfg["exclude"]).matches(message.text):
-            continue
-        if not offer_filter(profile)(message, kind):
-            continue
-        post = build_post(message, profile)
-        if not post.cls.usable or post.cls.model not in {alert.product, "query"}:
-            continue
-        if cfg["require_url"] and not post.url:
-            continue
-        payments = _extract_promo_payments(post, profile.plausible)
-        if not payments:
-            continue
-        best = payments[0]
-        price = promo_delivery.cents(best.amount)
-        min_price = int(cfg.get("min_price") or 0)
-        if min_price and price < min_price:
-            continue
-        if price + (shipping or 0) > alert.ceiling:
-            continue
-        store_name = promo_store(post)
-        store_key = normalize(store_name) or post.url or message.link
-        coupons = list(dict.fromkeys(coupon.upper() for coupon in post.terms.coupons))
-        key = json.dumps([alert.product, store_key, sorted(coupons)], ensure_ascii=False)
-        posts = {message.link: message.chat} if message.link else {}
-        seller_match = SELLER.search(message.text)
-        seller = seller_match.group(1).strip(" .:-") if seller_match else ""
-
-        payment_method = PROMO_METHOD_LABELS.get(best.method, "")
-        installment_points = [p for p in payments if p.method == "installments"]
-        installments = promo_installment_text(installment_points[0]) if installment_points else ""
-        other_payments = [promo_payment(p) for p in payments[1:] if p.method != "installments"]
-
-        yield promo_delivery.Offer(
-            key,
-            alert.label,
-            store_name,
-            price,
-            [promo_payment(p) for p in payments],
-            coupons,
-            shipping,
-            post.url,
-            posts,
-            seller,
-            restocked,
-            payment_method,
-            installments,
-            other_payments,
-            extract_item_name(message.text, alert.label),
-        )
+        result = evaluate_alert(message, kind, alert, profile)
+        if isinstance(result, promo_delivery.Offer):
+            yield result
 
 
 async def scan(client: Any, db: sqlite3.Connection, chats: Sequence[str]) -> None:
@@ -544,14 +579,14 @@ async def _handle_job(
         elif kind == "channels":
             chans = await promo_history.fetch_channels_with_client(client, sources_file)
             promo_jobs.complete(db, job_id, {"channels": [asdict(c) for c in chans]})
-        elif kind == "audit_alert":
-            aid = int(payload.get("alert_id") or 0)
-            target = next((a for a in promo_menu.alerts(db) if a.id == aid), None)
-            if target is None:
-                promo_jobs.fail(db, job_id, "Alerta não encontrado.")
-            else:
-                audit = await promo_history.audit_alert_with_client(client, target, sources_file)
-                promo_jobs.complete(db, job_id, audit)
+        elif kind == "corpus":
+            posts = await promo_history.collect_corpus_with_client(
+                client,
+                str(payload.get("label") or ""),
+                [a for a in payload.get("aliases") or [] if isinstance(a, str)],
+                sources_file,
+            )
+            promo_jobs.complete(db, job_id, {"posts": posts})
         else:
             promo_jobs.fail(db, job_id, f"Tipo de job desconhecido: {kind}")
     except Exception as exc:

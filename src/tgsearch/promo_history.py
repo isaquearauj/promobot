@@ -583,42 +583,53 @@ def list_monitored_channels(
         return asyncio.run(_fetch_channels(resolved, session))
 
 
-def _broad_audit_queries(alert: promo_menu.Alert) -> tuple[str, ...]:
-    base = list(search_queries(alert))
-    # Also add distinctive model tokens (containing digits) and hyphen/space variants
-    for tok in alert.label.split():
-        clean = tok.strip("()[].,")
-        if len(clean) >= 4 and any(ch.isdigit() for ch in clean):
-            for variant in (clean, clean.replace("-", " "), clean.replace("-", "")):
-                if variant and variant not in base:
-                    base.append(variant)
-    return tuple(base[:5])
+CORPUS_DAYS = 180
+CORPUS_PER_QUERY = 150
+CORPUS_TEXT_LIMIT = 2500
 
 
-async def audit_alert_with_client(
+def corpus_queries(label: str, aliases: Sequence[str]) -> tuple[str, ...]:
+    """Telegram searches that find how the channels write this product.
+
+    The full name, each variation, and the product's own words without sizes and
+    numbers ("windfree" for "Windfree 12"), so posts that write the model differently
+    are also tested: those are the ones a rule may be missing.
+    """
+    from .promo_tuning import core_terms
+
+    queries: list[str] = []
+
+    def add(query: str) -> None:
+        query = " ".join(query.split())
+        if query and query.casefold() not in {q.casefold() for q in queries}:
+            queries.append(query)
+
+    add(label)
+    core = core_terms(label)
+    add(" ".join(core))
+    for alias in aliases:
+        add(alias)
+    for token in sorted(core, key=len, reverse=True)[:1]:
+        if len(token) >= 5:
+            add(token)
+    return tuple(queries[:6])
+
+
+async def collect_corpus_with_client(
     client,
-    alert: promo_menu.Alert,
+    label: str,
+    aliases: Sequence[str],
     sources_file: Path | None,
-) -> dict:
-    """Collect real matched AND rejected channel posts (last 180d) for AI alert review."""
-    since = datetime.now(timezone.utc) - timedelta(days=180)
+    *,
+    days: int = CORPUS_DAYS,
+) -> list[dict]:
+    """Posts from the monitored chats in the last months that mention the product."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
     source_ids = await resolve_source_ids(client, sources_file)
-    queries = _broad_audit_queries(alert)
-
-    high_alert = promo_menu.Alert(
-        alert.id, alert.product, alert.label, 10**9, alert.paused, alert.filters
-    )
-    target = [(high_alert, watch.profile_for_alert(alert))]
-
-    seen_msgs: set[tuple[int, int]] = set()
-    matched_prices: list[int] = []
-    matched_samples: list[str] = []
-    missed_samples: list[str] = []
-    total = 0
-    matched_count = 0
-
-    for query in queries:
-        async for item in client.iter_messages(None, search=query, limit=140):
+    seen: set[tuple[int, int]] = set()
+    posts: list[dict] = []
+    for query in corpus_queries(label, aliases):
+        async for item in client.iter_messages(None, search=query, limit=CORPUS_PER_QUERY):
             if item.date and item.date < since:
                 break
             if getattr(item, "is_private", False):
@@ -627,75 +638,55 @@ async def audit_alert_with_client(
             if entity is None:
                 continue
             kind = chat_kind(entity)
-            if kind == "user":
-                continue
-            if source_ids and entity.id not in source_ids:
+            if kind == "user" or (source_ids and entity.id not in source_ids):
                 continue
             uid = (entity.id, item.id)
-            if uid in seen_msgs:
+            if uid in seen:
                 continue
-            seen_msgs.add(uid)
+            seen.add(uid)
             message = to_message(entity, item)
-            if not message:
+            if not message or not message.text.strip():
                 continue
-            total += 1
-            offers = list(watch.promo_matches(message, kind, target))
-            dt_str = (item.date or datetime.now(timezone.utc)).astimezone(BRT).strftime("%d/%m")
-            snippet = " ".join(message.text.splitlines()[:3])[:140]
-            if offers:
-                matched_count += 1
-                matched_prices.append(offers[0].price)
-                if len(matched_samples) < 8:
-                    matched_samples.append(
-                        f"[{dt_str} · {promo_delivery.money(offers[0].price)}] {snippet}"
-                    )
-            else:
-                if len(missed_samples) < 8:
-                    missed_samples.append(f"[{dt_str}] {snippet}")
-
-    stats: dict = {
-        "total": total,
-        "matched": matched_count,
-        "missed": total - matched_count,
-        "min_brl": "N/A",
-        "median_brl": "N/A",
-        "max_brl": "N/A",
-    }
-    if matched_prices:
-        stats["min_brl"] = promo_delivery.money(min(matched_prices))
-        stats["median_brl"] = promo_delivery.money(int(round(statistics.median(matched_prices))))
-        stats["max_brl"] = promo_delivery.money(max(matched_prices))
-
-    return {
-        "stats": stats,
-        "matched_samples": matched_samples,
-        "missed_samples": missed_samples,
-    }
+            posts.append(
+                {
+                    "text": message.text[:CORPUS_TEXT_LIMIT],
+                    "chat": message.chat,
+                    "link": message.link,
+                    "kind": kind,
+                    "date": (item.date or datetime.now(timezone.utc)).isoformat(),
+                }
+            )
+    return posts
 
 
-def audit_alert_for_review(
+def collect_corpus(
     state: Path,
-    alert: promo_menu.Alert,
+    label: str,
+    aliases: Sequence[str],
     *,
     sources_file: Path | None = None,
     session: Path | None = None,
-) -> dict:
-    """Gather 180-day real channel evidence for an alert (via watch-live if active)."""
+) -> list[dict]:
+    """Gather real posts about a product (via watch-live if active, else directly)."""
     from . import promo_jobs
 
     resolved = resolve_sources_file(sources_file)
     delegated = promo_jobs.submit_and_wait(
         state,
-        "audit_alert",
-        {"alert_id": alert.id, "sources_file": str(resolved) if resolved else ""},
-        timeout=55.0,
+        "corpus",
+        {
+            "label": label,
+            "aliases": list(aliases),
+            "sources_file": str(resolved) if resolved else "",
+        },
+        timeout=75.0,
     )
     if delegated is not None:
-        return delegated
+        return list(delegated.get("posts") or [])
 
-    async def _direct() -> dict:
+    async def _direct() -> list[dict]:
         async with open_client(resolve(), session or default_session_path()) as client:
-            return await audit_alert_with_client(client, alert, resolved)
+            return await collect_corpus_with_client(client, label, aliases, resolved)
 
     with watch._scan_lock(state):
         return asyncio.run(_direct())
