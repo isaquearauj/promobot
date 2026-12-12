@@ -1384,7 +1384,18 @@ def run(
                                 session=session,
                             )
                         except BotError as error:
-                            if "message is not modified" not in error.description.casefold():
+                            description = error.description.casefold()
+                            if "message is not modified" in description:
+                                pass
+                            elif description.startswith("bad request"):
+                                # A permanent rejection: retrying the same update would
+                                # repeat it forever, so log it and move on.
+                                print(
+                                    f"promo_menu skipped update: {error.description}",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+                            else:
                                 raise
                         put(db, "offset", str(update["update_id"] + 1))
             except BotError as error:

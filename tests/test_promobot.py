@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from tgsearch import promo_delivery, promo_history, promo_menu, watch
 from tgsearch.models import Message
 from tgsearch.textutil import normalize
@@ -725,6 +727,62 @@ class PromoBotTests(unittest.TestCase):
         self.assertEqual(upd.ceiling, 165000)
         self.assertEqual(upd.filter_config()["min_price"], 70000)
         self.assertEqual(upd.filter_config()["aliases"], ["rx7600"])
+
+
+class RecordingBot(promo_delivery.Bot):
+    """A real Bot whose HTTP call only records what would be sent."""
+
+    def __init__(self, fail_with=None):
+        super().__init__("1:x", 123)
+        self.sent = []
+        self.fail_with = fail_with
+
+    def call(self, method, **payload):
+        self.sent.append((method, payload))
+        if method == "getUpdates":
+            if len([m for m, _ in self.sent if m == "getUpdates"]) > 2:
+                raise KeyboardInterrupt  # stop the endless loop after two polls
+            return [
+                {
+                    "update_id": 7,
+                    "message": {"chat": {"type": "private", "id": 123}, "text": "/menu"},
+                }
+            ]
+        if method == "sendMessage" and self.fail_with:
+            raise promo_delivery.BotError(self.fail_with)
+        return {"message_id": 1}
+
+
+def test_bot_message_never_sends_null_options():
+    bot = RecordingBot()
+    bot.message("oi", reply_markup=None, parse_mode="HTML")
+    ((method, payload),) = bot.sent
+    assert method == "sendMessage"
+    assert "reply_markup" not in payload  # Telegram: "object expected as reply markup"
+    assert payload["parse_mode"] == "HTML"
+
+
+def test_long_channel_list_is_sent_without_null_markup(tmp_path):
+    sources = tmp_path / "sources"
+    sources.write_text("\n".join(f"@canal_de_ofertas_{i:03d}" for i in range(300)))
+    bot = RecordingBot()
+    with sqlite3.connect(":memory:") as db:
+        db.executescript(promo_delivery.SCHEMA)
+        promo_menu.init(db)
+        promo_menu.handle_action(db, bot, "channels", None, sources_file=sources)
+    messages = [p for m, p in bot.sent if m in ("sendMessage", "editMessageText")]
+    assert len(messages) > 2  # loading message plus a list split in several chunks
+    assert all(p.get("reply_markup", {}) is not None for p in messages)
+    assert "reply_markup" in messages[-1]  # navigation stays on the last chunk
+
+
+def test_permanent_bad_request_is_skipped_not_retried_forever(tmp_path, capsys):
+    bot = RecordingBot(fail_with="Bad Request: object expected as reply markup")
+    with pytest.raises(KeyboardInterrupt):
+        promo_menu.run(tmp_path / "state.sqlite3", bot)
+    offsets = [p["offset"] for m, p in bot.sent if m == "getUpdates"]
+    assert offsets == [0, 8, 8]  # the rejected update is acknowledged once
+    assert "skipped update: Bad Request" in capsys.readouterr().err
 
 
 if __name__ == "__main__":
