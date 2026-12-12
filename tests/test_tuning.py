@@ -2,10 +2,21 @@
 
 import json
 import sqlite3
+import threading
+import time
+from contextlib import closing
 
 import pytest
 
-from tgsearch import promo_ai, promo_delivery, promo_history, promo_menu, promo_tuning
+from tgsearch import (
+    promo_ai,
+    promo_delivery,
+    promo_history,
+    promo_jobs,
+    promo_menu,
+    promo_tuning,
+    watch,
+)
 from tgsearch.search import Query
 
 
@@ -190,3 +201,31 @@ def test_new_alert_shows_the_tested_numbers_and_saves_the_rule(monkeypatch, tmp_
     assert cfg["include"] == ["quente"]
     assert cfg["exclude"] == ["controle remoto", "9000", "9k", "18000", "18k"]
     assert json.loads(alert.filters)["min_price"] == 50000
+
+
+@pytest.mark.skipif(watch.fcntl is None, reason="POSIX file locks")
+def test_menu_queues_jobs_for_a_watcher_that_is_still_starting(tmp_path):
+    """Before its first heartbeat, watch-live already holds the session lock: queue, not block."""
+    state = tmp_path / "watch.sqlite3"
+    with sqlite3.connect(state) as db:
+        promo_jobs.init(db)
+    assert watch.scan_lock_held(state) is False
+
+    def watcher():
+        with closing(sqlite3.connect(state, timeout=30)) as db:
+            for _ in range(200):
+                job = promo_jobs.claim_next(db)
+                if job:
+                    promo_jobs.complete(db, job[0], {"posts": [{"text": "ok"}]})
+                    return
+                time.sleep(0.02)
+
+    with watch._scan_lock(state):  # watch-live is up but has not beaten yet
+        assert watch.scan_lock_held(state) is True
+        thread = threading.Thread(target=watcher)
+        thread.start()
+        result = promo_jobs.submit_and_wait(state, "corpus", {"label": "x"}, timeout=5)
+        thread.join()
+    assert result == {"posts": [{"text": "ok"}]}
+    # With no watcher at all the caller falls back to opening Telegram itself.
+    assert promo_jobs.submit_and_wait(state, "corpus", {"label": "x"}, timeout=1) is None

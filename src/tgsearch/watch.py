@@ -441,6 +441,22 @@ async def scan(client: Any, db: sqlite3.Connection, chats: Sequence[str]) -> Non
             db.execute("INSERT OR REPLACE INTO cursors VALUES (?, ?)", (chat_key, last_id))
 
 
+def scan_lock_held(state: Path) -> bool:
+    """Whether another process (a running watch-live) holds the Telegram session lock."""
+    if fcntl is None:
+        return False
+    lock_path = state.with_suffix(state.suffix + ".lock")
+    if not lock_path.exists():
+        return False
+    with open(lock_path, "a+") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        return False
+
+
 @contextmanager
 def _scan_lock(state: Path) -> Iterator[None]:
     if fcntl is None:
@@ -655,7 +671,8 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                 f"watch-live online: monitoring {len(monitored)} chats in real time",
                 flush=True,
             )
-            await _catchup_monitored(client, db, monitored, bot)
+            # Answer the menu's jobs right away; catching up runs beside them (it can take
+            # minutes after a restart with many chats).
             promo_jobs.touch_heartbeat(db)
 
             delivery_lock = asyncio.Lock()
@@ -672,9 +689,20 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                     except Exception as exc:
                         print(f"watch-live event error: {exc}", file=sys.stderr, flush=True)
 
+            async def _reconcile_loop() -> None:
+                while not stop_event.is_set():
+                    async with delivery_lock:
+                        try:
+                            await _catchup_monitored(client, db, monitored, bot)
+                        except Exception as exc:
+                            print(f"watch-live reconcile error: {exc}", file=sys.stderr, flush=True)
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=RECONCILE_SECONDS)
+                    except asyncio.TimeoutError:
+                        pass
+
             async def _background_loop() -> None:
                 last_beat = time.monotonic()
-                last_reconcile = time.monotonic()
                 while not stop_event.is_set():
                     now_mono = time.monotonic()
                     if now_mono - last_beat >= HEARTBEAT_INTERVAL:
@@ -694,29 +722,18 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                         await _handle_job(client, db, job_id, job_kind, payload)
                         continue
 
-                    if now_mono - last_reconcile >= RECONCILE_SECONDS:
-                        async with delivery_lock:
-                            try:
-                                await _catchup_monitored(client, db, monitored, bot)
-                            except Exception as exc:
-                                print(
-                                    f"watch-live reconcile error: {exc}",
-                                    file=sys.stderr,
-                                    flush=True,
-                                )
-                        last_reconcile = time.monotonic()
-
                     try:
                         await asyncio.wait_for(stop_event.wait(), timeout=0.2)
                     except asyncio.TimeoutError:
                         pass
 
             bg_task = asyncio.create_task(_background_loop())
+            reconcile_task = asyncio.create_task(_reconcile_loop())
             disconnect_task = asyncio.create_task(client.run_until_disconnected())
             stop_task = asyncio.create_task(stop_event.wait())
             try:
                 done, pending = await asyncio.wait(
-                    {bg_task, disconnect_task, stop_task},
+                    {bg_task, reconcile_task, disconnect_task, stop_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
                 stop_event.set()
