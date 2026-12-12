@@ -26,6 +26,12 @@ def normalize(text: str) -> str:
     return stripped.casefold()
 
 
+def strip_invisible(text: str) -> str:
+    """Drop invisible format characters, such as the zero-width space some channels put
+    inside "R$" ("R\u200b$"), so prices and words read as they look."""
+    return "".join(c for c in text if unicodedata.category(c) != "Cf")
+
+
 def extract_urls(text: str) -> list[str]:
     urls = []
     for match in URL_RE.finditer(text):

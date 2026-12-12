@@ -34,7 +34,7 @@ from .profiles import Classification, Profile, offer_filter, terms_profile
 from .report_html import brl
 from .search import Query
 from .sources.live import chat_kind, coerce_chat, default_session_path, open_client, to_message
-from .textutil import normalize
+from .textutil import normalize, strip_invisible
 
 USED_CONDITION = re.compile(
     r"\b(?:usad[oa]s?|semi[ -]?nov[oa]s?|recondicionad[oa]s?|open[ -]?box|vitrine"
@@ -268,7 +268,17 @@ def extract_item_name(text: str, alert_label: str) -> str:
     return best_line
 
 
-_BLOCK_BREAK = re.compile(r"\n[ \t\u00a0\u200b]*\n")
+_BLOCK_BREAK = re.compile(r"\n[ \t\u00a0]*\n")
+# A line made only of "_____", "-----", "➖➖➖" and the like separates products.
+_SEPARATOR_LINE = re.compile(r"^[ \t]*[-_=~*.•·—–➖━─]{4,}[ \t]*$", re.MULTILINE)
+
+
+def _product_blocks(text: str) -> list[str]:
+    if len(_SEPARATOR_LINE.findall(text)) >= 1:
+        parts = [p for p in _SEPARATOR_LINE.split(text) if p.strip()]
+        if len(parts) >= 2:
+            return parts
+    return _BLOCK_BREAK.split(text)
 
 
 def alert_segment(message: Message, profile: Profile) -> Message:
@@ -281,7 +291,7 @@ def alert_segment(message: Message, profile: Profile) -> Message:
     the blocks without a price (headers with the coupon, store, and so on).
     """
     text = message.text
-    blocks = _BLOCK_BREAK.split(text)
+    blocks = _product_blocks(text)
     priced = {i for i, block in enumerate(blocks) if parse_terms(block).points}
     if len(priced) < 2:
         return message
@@ -300,11 +310,11 @@ def promo_matches(
     kind: str,
     targets: Sequence[tuple[promo_menu.Alert, Profile]],
 ) -> Iterator[promo_delivery.Offer]:
-    full_plain = normalize(message.text)
+    full_plain = normalize(message.text)  # normalize already ignores invisible characters
     restocked = bool(RESTOCK.search(full_plain))
     if not restocked and ENDED_OFFER.search(full_plain):
         return
-    whole = message
+    whole = replace(message, text=strip_invisible(message.text))
     for alert, profile in targets:
         message = alert_segment(whole, profile)
         shipping = promo_shipping(message.text)

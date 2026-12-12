@@ -142,3 +142,33 @@ def test_raffle_prize_is_not_the_price():
     found = offers(text, user_alert("Windfree 12", 300000, **WINDFREE))
     assert [o.price for o in found] == [216108]
     assert offers(text, user_alert("Windfree 12", 160000, **WINDFREE)) == []
+
+
+def test_price_with_invisible_character_inside_currency_is_read():
+    text = (
+        "⚡️Ar Condicionado Split Samsung Windfree Ai Pro 12.000 Btus Frio!\n\n"
+        "🎟️ Use o cupom: OFERTAHOJE\n"
+        "💰 De R​$ 3.072,00 por R​$ 2.050,00\n"
+        "🔗https://meli.la/33QncLd"
+    )
+    assert [o.price for o in offers(text, user_alert("Windfree 12", 300000))] == [205000]
+
+
+def test_products_split_by_separator_lines_are_priced_separately():
+    text = (
+        "Ar Condicionado Split LG Dual Inverter AI Voice 12.000 BTU/h Quente e Frio \n\n"
+        "🔥 R$ 1.999 no PIX\n"
+        "🎟 Cupom: BOANOITE - resgate no anúncio\n\n"
+        "🛒 https://www.amazon.com.br/dp/B0GNC5YF67\n\n"
+        "_________\n\n"
+        "Ar Condicionado Split Inverter Samsung WindFree AI Pro 12000 BTUs Quente e Frio \n\n"
+        "🔥 R$ 1.599 no PIX\n"
+        "🎟 Cupom: BOANOITE - resgate no anúncio\n\n"
+        "🛒 https://www.amazon.com.br/dp/B0GZSHX2YG"
+    )
+    found = offers(text, user_alert("Windfree 12", 200000))
+    assert [(o.price, o.buy_url) for o in found] == [
+        (159900, "https://www.amazon.com.br/dp/B0GZSHX2YG")
+    ]
+    lg = offers(text, user_alert("LG Dual", 250000))
+    assert [o.price for o in lg] == [199900]

@@ -27,7 +27,7 @@ from .extract import (
     _currency,
     parse_amount,
 )
-from .textutil import normalize
+from .textutil import normalize, strip_invisible
 
 METHODS = ("pix", "boleto", "card_1x", "installments", "upfront", "unspecified")
 UPFRONT_METHODS = ("pix", "boleto", "card_1x", "upfront", "unspecified")
@@ -326,6 +326,7 @@ def _apply_cues_from_other_lines(lines: list[str], terms: Terms) -> None:
 
 def parse_terms(text: str) -> Terms:
     terms = Terms()
+    text = strip_invisible(text)
     lines = text.splitlines()
     for number, line in enumerate(lines, 1):
         _parse_line(line, number, terms)

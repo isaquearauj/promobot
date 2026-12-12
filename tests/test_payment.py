@@ -113,3 +113,8 @@ def test_original_not_kept_when_not_higher():
 )
 def test_raffle_prizes_are_not_prices(line):
     assert parse_terms(line).points == []
+
+
+def test_zero_width_space_inside_currency_symbol():
+    points = parse_terms("💰 De R​$ 3.072,00 por R​$ 2.050,00").points
+    assert [p.amount for p in points] == [D("2050.00")]
