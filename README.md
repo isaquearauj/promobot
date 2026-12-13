@@ -366,6 +366,8 @@ Environment variables:
 | `NTFY_URL` | same | ntfy server base URL, such as `https://ntfy.sh`. |
 | `TGSEARCH_NTFY_TOPIC` | same | ntfy topic. `NTFY_TOPIC` is read when this is unset. |
 | `TGSEARCH_NTFY_PRIORITY` | same | `min`, `low`, `default`, `high`, `urgent` or `1`–`5`. Default `urgent`. |
+| `TGSEARCH_HEALTH_NTFY_TOPIC` | `promo-health` | ntfy topic for the optional [health alerts](#health-alerts-optional). Default: `TGSEARCH_NTFY_TOPIC`. |
+| `TGSEARCH_HEALTH_MAX_GB` | `promo-health` | Post archive size that triggers an alert. Default `6`. |
 
 Files:
 
@@ -502,11 +504,13 @@ yours) and run `systemctl --user daemon-reload` before restarting.
 ```bash
 systemctl --user stop promobot-menu promobot-watch
 (umask 077 && tar -C ~ -czf ~/tgsearch-backup-$(date +%F).tar.gz \
+    --exclude='posts-archive*' \
     .config/tgsearch .config/tgsearch-watch .local/share/tgsearch-watch)
 systemctl --user start promobot-watch promobot-menu
 ```
 
-Stopping first leaves the SQLite file consistent. The archive holds your session and bot
+Stopping first leaves the SQLite file consistent. The post archive is left out: it can be
+large, and `watch-live` downloads it again after a restore. The archive holds your session and bot
 token: store it like a password, or leave `.local/share/tgsearch-watch/account.session` out
 and log in again with `tgsearch auth` when you restore.
 
@@ -529,6 +533,48 @@ to use a second session of your own.
   mistyped. If a numeric ID fails for a chat you did join, stop the services and run
   `tgsearch chats --include-groups` once so the session learns it.
 
+### Health alerts (optional)
+
+If you already use [ntfy](#push-notifications-with-ntfy-optional), PromoBot can also tell
+you when something is wrong with it, through `tgsearch promo-health` and two timers in
+`deploy/systemd/optional/`. Every 5 minutes it checks:
+
+| Alert | When |
+|-------|------|
+| PromoBot fora do ar | `promobot-watch` or `promobot-menu` stopped in two checks in a row (a restart takes seconds) |
+| Arquivo do PromoBot parado | `watch-live` has not updated the archive status for 20 minutes |
+| PromoBot sem posts novos | no new post from any watched chat for 6 hours: the Telegram session may have dropped |
+| Arquivo do PromoBot grande | the post archive is above `TGSEARCH_HEALTH_MAX_GB` (default 6 GB) |
+| Limpeza do PromoBot atrasada | the daily cleanup of old posts has not run for 26 hours |
+| Arquivo do PromoBot pronto | once, when the first download of the last 180 days finishes |
+
+A problem is sent when it starts, again every 6 hours while it lasts, and a short
+*Normalizou* note follows when it is over; nothing is sent while all is well. At 09:00 a
+daily summary shows whether the services are up and the archive's size and coverage. Only
+service states and the archive's counters are read: no posts, no alerts.
+
+Add to the env file a topic of its own, so these do not mix with the offers (or leave it
+out to use `TGSEARCH_NTFY_TOPIC`):
+
+```sh
+NTFY_URL=https://ntfy.sh
+TGSEARCH_HEALTH_NTFY_TOPIC=another-long-random-topic-name
+```
+
+Try it without sending anything, then install the timers:
+
+```bash
+~/.local/bin/tgsearch promo-health check --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
+~/.local/bin/tgsearch promo-health summary --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
+cp deploy/systemd/optional/promobot-health* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now promobot-health.timer promobot-health-summary.timer
+```
+
+If your server already has its own monitoring, you can call the same command from it, or
+read `~/.local/share/tgsearch-watch/posts-archive-status.json`, which `watch-live` rewrites
+every 5 minutes.
+
 ## Command-line reference
 
 The live commands use your own account; `export` works offline:
@@ -538,6 +584,7 @@ The live commands use your own account; `export` works offline:
 | `export` | Telegram Desktop "Export chat history" JSON (`result.json`) | none | none |
 | `live`, `chats`, `fetch`, `scan` | Your own account through Telethon (MTProto) | Telegram only | `telethon` |
 | `promo-menu`, `watch-live`, `watch` | Your account and your bot | Telegram, plus the optional AI command and ntfy | `telethon` |
+| `promo-health` | Service states and the post archive status file | ntfy only | none |
 
 ### Offline, from an export
 
@@ -822,6 +869,7 @@ src/tgsearch/
   promo_archive.py   180-day local archive of watched posts: full-text search, daily cleanup
   promo_ai.py        optional AI rule tuning through TGSEARCH_AI_CMD
   promo_tuning.py    replays a rule over real posts and reports what it catches and misses
+  promo_health.py    optional health alerts through ntfy (promo-health)
   sources/export.py  Telegram Desktop JSON reader
   sources/live.py    Telethon reader: dialogs, global search, per-chat search
 tests/               pytest suite and JSON fixtures

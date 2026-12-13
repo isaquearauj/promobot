@@ -516,6 +516,15 @@ def _event_chat_id(message_obj: Any) -> int | None:
     return None
 
 
+@contextmanager
+def _maybe_closing(conn: sqlite3.Connection | None) -> Iterator[sqlite3.Connection | None]:
+    try:
+        yield conn
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _archive_post(archive: sqlite3.Connection | None, message: Message | None, kind: str) -> None:
     if archive is None or message is None:
         return
@@ -708,7 +717,7 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
     with (
         _scan_lock(state),
         closing(sqlite3.connect(state, timeout=30)) as db,
-        closing(promo_archive.connect(archive_file)) as archive,
+        _maybe_closing(promo_archive.open_for_watcher(archive_file)) as archive,
     ):
         promo_delivery.configure_db(db)
         db.executescript(SCHEMA)
@@ -726,7 +735,8 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
 
         async with open_client(resolve(), session or default_session_path()) as client:
             monitored = await _resolve_monitored(client, chats)
-            promo_archive.set_monitored(archive, monitored)
+            if archive is not None:
+                promo_archive.set_monitored(archive, monitored)
 
             print(
                 f"watch-live online: monitoring {len(monitored)} chats in real time",
@@ -821,7 +831,9 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                     except asyncio.TimeoutError:
                         pass
 
-            archive_task = asyncio.create_task(_archive_loop())
+            archive_task = asyncio.create_task(
+                _archive_loop() if archive is not None else stop_event.wait()
+            )
             bg_task = asyncio.create_task(_background_loop())
             reconcile_task = asyncio.create_task(_reconcile_loop())
             disconnect_task = asyncio.create_task(client.run_until_disconnected())

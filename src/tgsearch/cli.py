@@ -260,6 +260,16 @@ def build_parser() -> argparse.ArgumentParser:
     menu.add_argument("--state", type=Path, required=True, help="persistent SQLite database")
     menu.add_argument("--sources", type=Path, help="file with monitored channel IDs")
     _add_session(menu)
+    health = sub.add_parser(
+        "promo-health", help="optional PromoBot health alerts through ntfy (for a timer)"
+    )
+    health.add_argument(
+        "action", choices=("check", "summary"), help="check: alert on changes; summary: daily"
+    )
+    health.add_argument("--state", type=Path, required=True, help="persistent SQLite database")
+    health.add_argument(
+        "--dry-run", action="store_true", help="print what would be sent instead of sending"
+    )
     return parser
 
 
@@ -488,6 +498,23 @@ def _cmd_watch_live(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_promo_health(args: argparse.Namespace) -> int:
+    from . import promo_health
+    from .credentials import LiveConfigError
+
+    send = promo_health.print_sender if args.dry_run else promo_health.ntfy_sender()
+    if send is None:
+        raise LiveConfigError(
+            "Configure NTFY_URL e TGSEARCH_HEALTH_NTFY_TOPIC (ou TGSEARCH_NTFY_TOPIC), "
+            "ou use --dry-run."
+        )
+    if args.action == "summary":
+        send("Resumo diário do PromoBot", promo_health.summary_text(args.state), "low", "bar_chart")
+    else:
+        promo_health.check(args.state, send)
+    return 0
+
+
 def _cmd_promo_menu(args: argparse.Namespace) -> int:
     import os
     import re
@@ -514,6 +541,7 @@ _LIVE_COMMANDS = {
     "watch": _cmd_watch,
     "watch-live": _cmd_watch_live,
     "promo-menu": _cmd_promo_menu,
+    "promo-health": _cmd_promo_health,
 }
 
 

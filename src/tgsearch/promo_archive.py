@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -48,9 +49,6 @@ CREATE TABLE IF NOT EXISTS posts (
     UNIQUE (chat_id, msg_id)
 );
 CREATE INDEX IF NOT EXISTS posts_date ON posts (date);
-CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(
-    norm, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 0'
-);
 CREATE TABLE IF NOT EXISTS monitored (chat_id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS backfill (
     chat_id INTEGER PRIMARY KEY,
@@ -82,11 +80,39 @@ def connect(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA journal_mode = WAL")
     db.execute("PRAGMA synchronous = NORMAL")
     db.executescript(SCHEMA)
+    _create_index(db)
     try:
         os.chmod(path, 0o600)
     except OSError:
         pass
     return db
+
+
+_INDEX = (
+    "CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts "
+    "USING fts5(norm, {opts}tokenize='unicode61 remove_diacritics 0')"
+)
+
+
+def _create_index(db: sqlite3.Connection) -> None:
+    """Full-text index of the normalized text. SQLite 3.43+ keeps only the index
+    (contentless, deletable); older versions keep a copy of the normalized text."""
+    try:
+        db.execute(_INDEX.format(opts="content='', contentless_delete=1, "))
+    except sqlite3.OperationalError as exc:
+        if "contentless_delete" not in str(exc):
+            raise
+        db.execute(_INDEX.format(opts=""))
+
+
+def open_for_watcher(path: Path) -> sqlite3.Connection | None:
+    """The archive for watch-live, or None when this SQLite has no full-text search: the
+    watcher then runs without an archive and history searches use Telegram."""
+    try:
+        return connect(path)
+    except sqlite3.Error as exc:
+        print(f"watch-live: post archive disabled ({exc})", file=sys.stderr, flush=True)
+        return None
 
 
 def _ts(when: datetime | None) -> int:
