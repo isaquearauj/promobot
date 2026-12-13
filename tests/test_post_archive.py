@@ -202,6 +202,11 @@ def test_history_reads_the_archive_and_says_when_it_is_still_partial(tmp_path):
     assert promo_history.archive_note(state, 24 * 7) == ""
     note = promo_history.archive_note(state, 24 * 180)
     assert "Arquivo completo desde" in note and "parcial" in note
+    # A chat that has not started downloading yet: the note says how far along it is.
+    db = promo_archive.connect(promo_archive.archive_path(state))
+    promo_archive.set_monitored(db, (10, 11))
+    db.close()
+    assert "0 de 2 canais" in promo_history.archive_note(state, 24 * 180)
 
 
 def test_without_an_archive_the_old_telegram_search_is_used(tmp_path):

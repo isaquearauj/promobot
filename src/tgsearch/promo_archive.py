@@ -314,7 +314,14 @@ def coverage_note(db: sqlite3.Connection, since: datetime) -> str:
     if start is not None and start <= since + timedelta(hours=1):
         return ""
     if start is None:
-        return "📦 O arquivo de posts está começando a ser montado: o resultado ainda é parcial."
+        chats, done = db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(COALESCE(b.done, 0)), 0) FROM monitored m "
+            "LEFT JOIN backfill b ON b.chat_id = m.chat_id"
+        ).fetchone()
+        return (
+            f"📦 Arquivo de posts sendo montado ({done} de {chats} canais com os 6 meses "
+            "completos): o resultado ainda é parcial."
+        )
     local = start.astimezone(timezone(timedelta(hours=-3)))
     return (
         f"📦 Arquivo completo desde {local:%d/%m}: os dias anteriores ainda estão sendo "
