@@ -48,11 +48,11 @@ CURRENCY_CODES = {
 
 # Context patterns run against normalised (accent-free, casefolded) text.
 _OTHER_BEFORE = re.compile(
-    r"(?:desconto|off|cashback|economi\w*|frete|cupom|ganhe|bonus|acima|minimo|compras?|limite)"
+    r"(?:desconto|off|cashback|economi\w*|frete|cupom|ganh\w*|bonus|acima|minimo|compras?|limite)"
     r"\W*(?:de\W*)?$"
 )
 _OTHER_AFTER = re.compile(
-    r"^\W*(?:off\b|de desconto"
+    r"^\W*(?:of{2,}\b|de desconto"
     r"|desconto(?!\s+(?:na\s+finalizacao|no\s+carrinho|automatico|no\s+checkout))"
     r"|de cashback|cashback|em compras|de frete|de economia)"
 )

@@ -43,6 +43,8 @@ _INSTALLMENT_AFTER = re.compile(
     r"^\W*(?:(?:em|ate|parcelado|parcelados|no|cartao|credito|de|ou|/)\W+){0,4}"
     r"(?P<n>\d{1,2})\s?x(?![a-z0-9])"
 )
+# "R$ 300 parcelado" without the number of installments: not a price to compare.
+_UNCOUNTED_INSTALLMENTS = re.compile(r"^\W*(?:parcelad[oa]s?|nas\s+parcelas)\b(?!\W+(?:em\W+)?\d)")
 _ORIGINAL = re.compile(r"(?:\bde|\bantes|\bera|\bnormal|\bpreco\s+cheio)\W*$")
 _FROM = re.compile(r"\bpartir\W+de\W*$")
 _PIX = re.compile(r"\bpix\b")
@@ -201,6 +203,8 @@ def _parse_line(raw: str, number: int, terms: Terms) -> None:
         if inst and 2 <= int(inst.group("n")) <= 48:
             n = int(inst.group("n"))
             _stated_installments(terms, amount, currency, number, n, interest, rate, coupon_applied)
+            continue
+        if _UNCOUNTED_INSTALLMENTS.search(after):
             continue
         if _TOTAL_BEFORE.search(before) and any(
             p.line == number and p.method == "installments" for p in terms.points

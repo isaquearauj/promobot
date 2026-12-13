@@ -172,3 +172,25 @@ def test_products_split_by_separator_lines_are_priced_separately():
     ]
     lg = offers(text, user_alert("LG Dual", 250000))
     assert [o.price for o in lg] == [199900]
+
+
+@pytest.mark.parametrize(
+    ("text", "price"),
+    [
+        # "pra ganhar R$100" is the coupon's value, not the card's price.
+        (
+            "Placa de Vídeo RTX 5060 8GB\n💲 Valor: R$2.667,91 no Pix\n"
+            "👉 Digite o cupom LINK pra ganhar R$100\nhttps://loja.example/a",
+            266791,
+        ),
+        # "R$ 1.000 OFFFFFF!!!" is a discount, however many Fs.
+        ("Placa de Vídeo RTX 5060 8GB\n# R$ 1.000 OFFFFFF!!!!\nhttps://loja.example/b", None),
+        # "R$ 300,00 Parcelado" without the number of installments is not a price to compare.
+        ("RTX 5060 Twin X2 8GB\n💵 R$ 300,00 Parcelado\nhttps://loja.example/c", None),
+        # An installment count stated after "parcelado" still reads as installments.
+        ("RTX 5060 Twin X2 8GB\n💵 R$ 2.400,00 parcelado em 10x\nhttps://loja.example/d", 240000),
+    ],
+)
+def test_coupon_values_discounts_and_uncounted_installments_are_not_prices(text, price):
+    found = offers(text, user_alert("RTX 5060", 300000))
+    assert (found[0].price if found else None) == price
