@@ -1,3 +1,5 @@
+<img src="docs/icon.svg" width="96" alt="">
+
 # telegram-smart-search
 
 [![CI](https://github.com/lsstomas/telegram-smart-search/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/telegram-smart-search/actions/workflows/ci.yml)
