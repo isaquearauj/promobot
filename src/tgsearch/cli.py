@@ -511,7 +511,7 @@ def _cmd_promo_health(args: argparse.Namespace) -> int:
     if args.action == "summary":
         send("Resumo diário do PromoBot", promo_health.summary_text(args.state), "low", "bar_chart")
     else:
-        promo_health.check(args.state, send)
+        promo_health.check(args.state, send, remember=not args.dry_run)
     return 0
 
 

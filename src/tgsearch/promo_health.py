@@ -175,8 +175,13 @@ def find_problems(status: dict, down: Sequence[str], now: float) -> list[Problem
     return problems
 
 
-def check(state: Path, notify: Notify, *, now: float | None = None, down=None) -> list[str]:
-    """Send what changed since the last check. Returns the titles sent."""
+def check(
+    state: Path, notify: Notify, *, now: float | None = None, down=None, remember: bool = True
+) -> list[str]:
+    """Send what changed since the last check. Returns the titles sent.
+
+    With remember=False (a dry run) nothing counts as sent, so the next check still alerts.
+    """
     now = time.time() if now is None else now
     memory_path = health_state_path(state)
     memory = _load(memory_path)
@@ -218,7 +223,7 @@ def check(state: Path, notify: Notify, *, now: float | None = None, down=None) -
         memory["archive_ready"] = True
         sent.append("Arquivo do PromoBot pronto")
 
-    if memory_path.parent.is_dir():
+    if remember and memory_path.parent.is_dir():
         _save(memory_path, memory)
     return sent
 

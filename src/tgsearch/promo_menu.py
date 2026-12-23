@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .extract import parse_amount
 from .promo_delivery import Bot, BotError, cents, configure_db, money
+from .promo_legacy import upgraded_filters
 from .textutil import normalize
 
 SCHEMA = """
@@ -98,6 +99,11 @@ def init(db: sqlite3.Connection) -> None:
     if "filters" not in cols:
         with db:
             db.execute("ALTER TABLE promo_alerts ADD COLUMN filters TEXT NOT NULL DEFAULT '{}'")
+    rows = db.execute("SELECT id, product, filters FROM promo_alerts").fetchall()
+    upgrades = [(new, i) for i, product, old in rows if (new := upgraded_filters(product, old))]
+    if upgrades:
+        with db:
+            db.executemany("UPDATE promo_alerts SET filters = ? WHERE id = ?", upgrades)
 
 
 def alerts(db: sqlite3.Connection, *, active_only: bool = False) -> list[Alert]:

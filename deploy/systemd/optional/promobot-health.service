@@ -11,7 +11,7 @@
 
 [Unit]
 Description=tgsearch PromoBot health check (ntfy)
-Documentation=https://github.com/lsstomas/telegram-smart-search#health-alerts-optional
+Documentation=https://github.com/lsstomas/dealgram#health-alerts-optional
 
 [Service]
 Type=oneshot

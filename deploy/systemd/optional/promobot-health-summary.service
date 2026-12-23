@@ -3,7 +3,7 @@
 
 [Unit]
 Description=tgsearch PromoBot daily summary (ntfy)
-Documentation=https://github.com/lsstomas/telegram-smart-search#health-alerts-optional
+Documentation=https://github.com/lsstomas/dealgram#health-alerts-optional
 
 [Service]
 Type=oneshot

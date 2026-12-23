@@ -19,7 +19,7 @@ import re
 import sqlite3
 import sys
 import time
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -169,14 +169,15 @@ def set_monitored(db: sqlite3.Connection, chat_ids: Iterable[int]) -> None:
         db.executemany("INSERT INTO monitored VALUES (?)", [(int(c),) for c in chat_ids])
 
 
-def next_backfill(db: sqlite3.Connection) -> tuple[int, int] | None:
-    """(chat_id, offset_id) of a monitored chat still missing older posts, or None."""
-    row = db.execute(
+def next_backfill(db: sqlite3.Connection, skip: Collection[int] = ()) -> tuple[int, int] | None:
+    """(chat_id, offset_id) of a monitored chat still missing older posts, or None.
+    Chats in `skip` could not be read just now."""
+    rows = db.execute(
         "SELECT m.chat_id, COALESCE(b.oldest_id, 0) FROM monitored m "
         "LEFT JOIN backfill b ON b.chat_id = m.chat_id "
-        "WHERE COALESCE(b.done, 0) = 0 ORDER BY m.chat_id LIMIT 1"
-    ).fetchone()
-    return (int(row[0]), int(row[1])) if row else None
+        "WHERE COALESCE(b.done, 0) = 0 ORDER BY m.chat_id"
+    )
+    return next(((int(c), int(o)) for c, o in rows if int(c) not in skip), None)
 
 
 def record_backfill(
@@ -209,7 +210,8 @@ def prune(db: sqlite3.Connection, now: datetime | None = None) -> int:
             db.execute(f"DELETE FROM posts_fts WHERE rowid IN ({marks})", ids)
             db.execute(f"DELETE FROM posts WHERE id IN ({marks})", ids)
         removed += len(ids)
-    db.execute("PRAGMA incremental_vacuum")
+    # Each step of this pragma frees one page and execute() runs a single step.
+    db.executescript("PRAGMA incremental_vacuum;")
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     with db:
         db.execute(
