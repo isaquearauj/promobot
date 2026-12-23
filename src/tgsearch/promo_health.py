@@ -1,10 +1,10 @@
 """Optional health alerts for a self-hosted PromoBot, sent to ntfy.
 
-`telegram-promobot promo-health check` is meant for a timer (every 5 minutes, see
+`tgpb promo-health check` is meant for a timer (every 5 minutes, see
 deploy/systemd/optional/). It looks at the PromoBot services and at the status file
 watch-live writes next to the post archive, and sends a push only when something changes:
 a problem when it starts (repeated every REPEAT_HOURS while it lasts) and a short note when
-it is back to normal. `telegram-promobot promo-health summary` sends one daily overview.
+it is back to normal. `tgpb promo-health summary` sends one daily overview.
 
 Nothing here reads posts or alerts: only service states and the archive's counters.
 """
@@ -80,7 +80,7 @@ def services_down(units: Sequence[str] = UNITS) -> list[str]:
 
 def _max_bytes() -> int:
     try:
-        gb = float(os.getenv("TGSEARCH_HEALTH_MAX_GB", "") or DEFAULT_MAX_GB)
+        gb = float(os.getenv("TGPB_HEALTH_MAX_GB", "") or DEFAULT_MAX_GB)
     except ValueError:
         gb = DEFAULT_MAX_GB
     return int(gb * 1024**3)
@@ -236,11 +236,11 @@ def summary_text(state: Path, *, down=None) -> str:
 
 
 def ntfy_sender() -> Notify | None:
-    """Sends to NTFY_URL, topic TGSEARCH_HEALTH_NTFY_TOPIC (or the alerts' topic)."""
+    """Sends to NTFY_URL, topic TGPB_HEALTH_NTFY_TOPIC (or the alerts' topic)."""
     base_url = os.getenv("NTFY_URL", "").strip().rstrip("/")
     topic = (
-        os.getenv("TGSEARCH_HEALTH_NTFY_TOPIC")
-        or os.getenv("TGSEARCH_NTFY_TOPIC")
+        os.getenv("TGPB_HEALTH_NTFY_TOPIC")
+        or os.getenv("TGPB_NTFY_TOPIC")
         or os.getenv("NTFY_TOPIC")
         or ""
     ).strip()

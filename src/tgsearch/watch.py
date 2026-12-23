@@ -531,12 +531,12 @@ def _scan_lock(state: Path) -> Iterator[None]:
 
 
 def _bot_from_env() -> promo_delivery.Bot:
-    token = os.environ.get("TGSEARCH_PROMOBOT_TOKEN", "")
-    chat_id = os.environ.get("TGSEARCH_BOT_CHAT_ID", "")
+    token = os.environ.get("TGPB_PROMOBOT_TOKEN", "")
+    chat_id = os.environ.get("TGPB_BOT_CHAT_ID", "")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(
         r"[1-9][0-9]*", chat_id
     ):
-        raise LiveConfigError("set TGSEARCH_PROMOBOT_TOKEN and TGSEARCH_BOT_CHAT_ID")
+        raise LiveConfigError("set TGPB_PROMOBOT_TOKEN and TGPB_BOT_CHAT_ID")
     return promo_delivery.Bot(token, int(chat_id))
 
 

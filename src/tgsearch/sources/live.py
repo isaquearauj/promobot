@@ -6,7 +6,7 @@ Nothing is posted, joined or forwarded.
 
 Credentials come from :mod:`tgsearch.credentials`. The Telethon session file
 lives outside the project (``$XDG_DATA_HOME/tgsearch/``) in a ``0700`` directory.
-Commands other than ``telegram-promobot auth`` never start a phone login: if the session
+Commands other than ``tgpb auth`` never start a phone login: if the session
 is not authorised they fail and say so, so a script cannot block on a prompt.
 
 Private conversations are never read. Discovery keeps broadcast channels only,
@@ -27,7 +27,7 @@ from typing import Any
 from ..credentials import Credentials, LiveConfigError, resolve
 from ..models import Message
 
-ENV_SESSION = "TGSEARCH_SESSION"
+ENV_SESSION = "TGPB_SESSION"
 
 __all__ = [
     "ChatHit",
@@ -194,7 +194,7 @@ async def open_client(
             if not interactive:
                 raise LiveConfigError(
                     f"the session at {session}.session is not logged in; "
-                    "run `telegram-promobot auth` in a terminal"
+                    "run `tgpb auth` in a terminal"
                 )
             await client.start()  # Telethon asks for phone, code and 2FA password here
         yield client

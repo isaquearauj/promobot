@@ -265,7 +265,7 @@ def test_health_dry_run_does_not_silence_the_real_alert(tmp_path, monkeypatch, c
 
 
 def test_the_ai_command_does_not_see_the_health_topic():
-    assert "TGSEARCH_HEALTH_NTFY_TOPIC" in promo_ai.SCRUBBED_ENV
+    assert "TGPB_HEALTH_NTFY_TOPIC" in promo_ai.SCRUBBED_ENV
 
 
 # --- alerts created before every alert became a user rule -----------------------------------

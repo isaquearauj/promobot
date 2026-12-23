@@ -7,7 +7,7 @@
 #   systemctl --user enable --now promobot-watch promobot-menu
 #   sudo loginctl enable-linger "$USER"    # keep them running after you log out
 #
-# ExecStart expects telegram-promobot at ~/.local/bin/telegram-promobot (a symlink to the virtualenv's
+# ExecStart expects tgpb at ~/.local/bin/tgpb (a symlink to the virtualenv's
 # script, see "Deploy on a VPS" in README.md). Change the path if you installed elsewhere.
 
 [Unit]
@@ -18,9 +18,9 @@ Documentation=https://github.com/lsstomas/telegram-promobot#deploy-on-a-vps
 Type=simple
 UMask=0077
 Environment=PYTHONUNBUFFERED=1
-Environment=TGSEARCH_SESSION=%h/.local/share/tgsearch-watch/account
+Environment=TGPB_SESSION=%h/.local/share/tgsearch-watch/account
 EnvironmentFile=%h/.config/tgsearch-watch/promobot.env
-ExecStart=%h/.local/bin/telegram-promobot promo-menu --state %h/.local/share/tgsearch-watch/watch.sqlite3 --sources %h/.config/tgsearch-watch/sources
+ExecStart=%h/.local/bin/tgpb promo-menu --state %h/.local/share/tgsearch-watch/watch.sqlite3 --sources %h/.config/tgsearch-watch/sources
 Restart=on-failure
 RestartSec=5
 
@@ -35,7 +35,7 @@ SystemCallArchitectures=native
 # with PrivateUsers=yes (without it systemd ignores them), and that needs unprivileged
 # user namespaces. Where those are blocked (Ubuntu 23.10+ restricts them with AppArmor),
 # the unit can fail to start with status=226/NAMESPACE: leave the block commented there.
-# If you set TGSEARCH_AI_CMD, add the AI CLI's own state directory to ReadWritePaths
+# If you set TGPB_AI_CMD, add the AI CLI's own state directory to ReadWritePaths
 # (for example %h/.gemini for the Gemini CLI).
 #PrivateUsers=yes
 #ProtectSystem=strict

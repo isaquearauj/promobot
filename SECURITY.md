@@ -17,8 +17,8 @@ instance holds:
 
 | Item | Where | What it gives |
 |------|-------|---------------|
-| Telethon session (`*.session`) | `~/.local/share/tgsearch/` or `TGSEARCH_SESSION` | **Full access to the Telegram account**: every chat, contact and message, and the power to send as that user. Treat it like a password. |
-| Bot token (`TGSEARCH_PROMOBOT_TOKEN`) | the env file (`~/.config/tgsearch-watch/promobot.env`) | Control of the bot: read what is sent to it, message as the bot. |
+| Telethon session (`*.session`) | `~/.local/share/tgsearch/` or `TGPB_SESSION` | **Full access to the Telegram account**: every chat, contact and message, and the power to send as that user. Treat it like a password. |
+| Bot token (`TGPB_PROMOBOT_TOKEN`) | the env file (`~/.config/tgsearch-watch/promobot.env`) | Control of the bot: read what is sent to it, message as the bot. |
 | API ID and hash | `~/.config/tgsearch/credentials.json` or the environment | Identify the app to Telegram. Not a login by themselves, but keep them private. |
 | AI provider key (for example `GEMINI_API_KEY`) | the env file | Spend on your AI account. |
 | PromoBot state (`watch.sqlite3`), archives, reports | `~/.local/share/` | Your alerts and copies of posts from your chats. |
@@ -28,7 +28,7 @@ revoke the bot token in @BotFather (`/revoke`), and create a new API hash or AI 
 
 ## Design notes
 
-- The bot answers one Telegram user only (`TGSEARCH_BOT_CHAT_ID`) and ignores everyone
+- The bot answers one Telegram user only (`TGPB_BOT_CHAT_ID`) and ignores everyone
   else.
 - Secrets are read from the environment or from `0600` files outside the repository, and
   are never printed, logged or passed on a command line.

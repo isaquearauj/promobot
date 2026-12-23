@@ -1,13 +1,13 @@
 # Optional: PromoBot health alerts through ntfy (services stopped, post archive stuck or too
 # big, no new posts for hours, cleanup late, download finished). Run by promobot-health.timer.
 #
-# Needs NTFY_URL and a topic in promobot.env: TGSEARCH_HEALTH_NTFY_TOPIC, or the alerts'
-# TGSEARCH_NTFY_TOPIC. Install with:
+# Needs NTFY_URL and a topic in promobot.env: TGPB_HEALTH_NTFY_TOPIC, or the alerts'
+# TGPB_NTFY_TOPIC. Install with:
 #   cp deploy/systemd/optional/promobot-health* ~/.config/systemd/user/
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now promobot-health.timer promobot-health-summary.timer
 # Try it first without sending anything:
-#   ~/.local/bin/telegram-promobot promo-health check --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
+#   ~/.local/bin/tgpb promo-health check --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
 
 [Unit]
 Description=telegram-promobot PromoBot health check (ntfy)
@@ -17,5 +17,5 @@ Documentation=https://github.com/lsstomas/telegram-promobot#health-alerts-option
 Type=oneshot
 UMask=0077
 EnvironmentFile=%h/.config/tgsearch-watch/promobot.env
-ExecStart=%h/.local/bin/telegram-promobot promo-health check --state %h/.local/share/tgsearch-watch/watch.sqlite3
+ExecStart=%h/.local/bin/tgpb promo-health check --state %h/.local/share/tgsearch-watch/watch.sqlite3
 NoNewPrivileges=yes

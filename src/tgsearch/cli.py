@@ -1,4 +1,4 @@
-"""Command-line interface: ``telegram-promobot export ...`` and ``telegram-promobot live ...``."""
+"""Command-line interface: ``tgpb export ...`` and ``tgpb live ...``."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import __version__
 from .csv_out import write_csv
+from .envnames import adopt_old_names
 from .extract import parse_amount
 from .models import Message
 from .search import Filters, Query, run_search
@@ -112,14 +113,14 @@ def _add_watch_chats(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--sources",
         type=Path,
-        help="file with one chat per line (default with no --chat: $TGSEARCH_SOURCES, "
+        help="file with one chat per line (default with no --chat: $TGPB_SOURCES, "
         "then ~/.config/tgsearch-watch/sources)",
     )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="telegram-promobot",
+        prog="tgpb",
         description="Search Telegram offers locally and export price/payment data to CSV.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -301,7 +302,7 @@ def _cmd_auth(args: argparse.Namespace) -> int:
     from .sources.live import check_session
 
     if not sys.stdin.isatty():
-        print("telegram-promobot: auth must run in an interactive terminal", file=sys.stderr)
+        print("tgpb: auth must run in an interactive terminal", file=sys.stderr)
         return 2
     path = credentials.credentials_path()
     creds = (
@@ -324,7 +325,7 @@ def _cmd_auth(args: argparse.Namespace) -> int:
     if counts.get("account_id"):
         print(
             f"Your Telegram user ID is {counts['account_id']} "
-            "(use it as TGSEARCH_BOT_CHAT_ID to receive PromoBot alerts on this account)."
+            "(use it as TGPB_BOT_CHAT_ID to receive PromoBot alerts on this account)."
         )
     return 0
 
@@ -505,8 +506,7 @@ def _cmd_promo_health(args: argparse.Namespace) -> int:
     send = promo_health.print_sender if args.dry_run else promo_health.ntfy_sender()
     if send is None:
         raise LiveConfigError(
-            "Configure NTFY_URL e TGSEARCH_HEALTH_NTFY_TOPIC (ou TGSEARCH_NTFY_TOPIC), "
-            "ou use --dry-run."
+            "Configure NTFY_URL e TGPB_HEALTH_NTFY_TOPIC (ou TGPB_NTFY_TOPIC), ou use --dry-run."
         )
     if args.action == "summary":
         send("Resumo diário do PromoBot", promo_health.summary_text(args.state), "low", "bar_chart")
@@ -523,12 +523,12 @@ def _cmd_promo_menu(args: argparse.Namespace) -> int:
     from .promo_delivery import Bot
     from .promo_menu import run as run_menu
 
-    token = os.getenv("TGSEARCH_PROMOBOT_TOKEN", "")
-    chat_id = os.getenv("TGSEARCH_BOT_CHAT_ID", "")
+    token = os.getenv("TGPB_PROMOBOT_TOKEN", "")
+    chat_id = os.getenv("TGPB_BOT_CHAT_ID", "")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(
         r"[1-9][0-9]*", chat_id
     ):
-        raise LiveConfigError("Configure TGSEARCH_PROMOBOT_TOKEN e TGSEARCH_BOT_CHAT_ID.")
+        raise LiveConfigError("Configure TGPB_PROMOBOT_TOKEN e TGPB_BOT_CHAT_ID.")
     run_menu(args.state, Bot(token, int(chat_id)), sources_file=args.sources, session=args.session)
     return 0
 
@@ -551,21 +551,20 @@ def _run_live_command(args: argparse.Namespace) -> int:
     try:
         return _LIVE_COMMANDS[args.command](args)
     except LiveConfigError as exc:
-        print(f"telegram-promobot: {exc}", file=sys.stderr)
+        print(f"tgpb: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
-        print("telegram-promobot: interrupted", file=sys.stderr)
+        print("tgpb: interrupted", file=sys.stderr)
         return 130
     except Exception as exc:  # Telethon RPC errors; never print request payloads
         if type(exc).__module__.startswith("telethon"):
-            print(
-                f"telegram-promobot: Telegram error: {type(exc).__name__}: {exc}", file=sys.stderr
-            )
+            print(f"tgpb: Telegram error: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 1
         raise
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    adopt_old_names()
     parser = build_parser()
     args = parser.parse_args(argv)
     if getattr(args, "limit", 1) <= 0:
@@ -576,13 +575,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             return _run_live_command(args)
         except ValueError as exc:
-            print(f"telegram-promobot: {exc}", file=sys.stderr)
+            print(f"tgpb: {exc}", file=sys.stderr)
             return 2
     if args.command == "report":
         try:
             return _cmd_report(args)
         except (OSError, ValueError) as exc:
-            print(f"telegram-promobot: {exc}", file=sys.stderr)
+            print(f"tgpb: {exc}", file=sys.stderr)
             return 1
 
     until = args.until + timedelta(days=1) if args.until else None
@@ -605,10 +604,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             _messages(args), query, filters, deduplicate=not args.no_dedupe, sort=args.sort
         )
     except LiveConfigError as exc:
-        print(f"telegram-promobot: {exc}", file=sys.stderr)
+        print(f"tgpb: {exc}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as exc:
-        print(f"telegram-promobot: {exc}", file=sys.stderr)
+        print(f"tgpb: {exc}", file=sys.stderr)
         return 1
 
     if args.output:

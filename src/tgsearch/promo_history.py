@@ -86,7 +86,7 @@ def clean_channel_label(title: str) -> str:
 def resolve_sources_file(sources_file: Path | None) -> Path | None:
     if sources_file is not None:
         return sources_file
-    env_sources = os.getenv("TGSEARCH_SOURCES", "").strip()
+    env_sources = os.getenv("TGPB_SOURCES", "").strip()
     if env_sources:
         return Path(env_sources).expanduser()
     default_sources = Path.home() / ".config/tgsearch-watch/sources"

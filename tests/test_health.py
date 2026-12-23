@@ -106,7 +106,7 @@ def test_summary_and_dry_run(tmp_path, capsys, monkeypatch):
 def test_ntfy_needs_a_server_and_a_topic(monkeypatch):
     assert promo_health.ntfy_sender() is None
     monkeypatch.setenv("NTFY_URL", "https://ntfy.example")
-    monkeypatch.setenv("TGSEARCH_HEALTH_NTFY_TOPIC", "saude-promobot")
+    monkeypatch.setenv("TGPB_HEALTH_NTFY_TOPIC", "saude-promobot")
     assert promo_health.ntfy_sender() is not None
 
 

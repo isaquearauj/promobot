@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from html import escape
 from pathlib import Path
 
+from .envnames import adopt_old_names
 from .extract import parse_amount
 from .promo_delivery import Bot, BotError, cents, configure_db, money
 from .promo_legacy import upgraded_filters
@@ -144,7 +145,7 @@ HOME = keyboard(
 BACK = keyboard((("↩️ Voltar", "home"),))
 AI_OFF_NOTICE = (
     "A IA está desligada nesta instância. Ela é opcional: para ativar, defina "
-    "TGSEARCH_AI_CMD no arquivo de ambiente do bot (veja o README)."
+    "TGPB_AI_CMD no arquivo de ambiente do bot (veja o README)."
 )
 
 
@@ -1481,15 +1482,16 @@ def run(
 
 
 def main() -> None:
+    adopt_old_names()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--sources", type=Path, default=None)
     parser.add_argument("--session", type=Path, default=None)
     args = parser.parse_args()
-    token = os.getenv("TGSEARCH_PROMOBOT_TOKEN", "")
-    chat_id = os.getenv("TGSEARCH_BOT_CHAT_ID", "")
+    token = os.getenv("TGPB_PROMOBOT_TOKEN", "")
+    chat_id = os.getenv("TGPB_BOT_CHAT_ID", "")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(r"[1-9]\d*", chat_id):
-        parser.error("Configure TGSEARCH_PROMOBOT_TOKEN e TGSEARCH_BOT_CHAT_ID.")
+        parser.error("Configure TGPB_PROMOBOT_TOKEN e TGPB_BOT_CHAT_ID.")
     run(args.state, Bot(token, int(chat_id)), sources_file=args.sources, session=args.session)
 
 

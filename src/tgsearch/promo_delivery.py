@@ -386,10 +386,10 @@ def notify_ntfy(offer: Offer, previous: int | None) -> None:
     if os.getenv("NTFY_ENABLED", "").strip() != "1":
         return
     base_url = os.getenv("NTFY_URL", "").strip().rstrip("/")
-    topic = (os.getenv("TGSEARCH_NTFY_TOPIC") or os.getenv("NTFY_TOPIC") or "").strip()
+    topic = (os.getenv("TGPB_NTFY_TOPIC") or os.getenv("NTFY_TOPIC") or "").strip()
     if not base_url or not topic or not valid_url(base_url):
         return
-    priority = _ntfy_priority(os.getenv("TGSEARCH_NTFY_PRIORITY", "urgent"))
+    priority = _ntfy_priority(os.getenv("TGPB_NTFY_PRIORITY", "urgent"))
     payload = build_ntfy_payload(offer, previous, topic=topic, priority=priority)
     request = Request(
         base_url,

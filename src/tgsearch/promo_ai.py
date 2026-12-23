@@ -1,6 +1,6 @@
 """Optional AI filter suggestions and alert reviews through a user-chosen command.
 
-The AI step is off unless a command is available. Contract for ``TGSEARCH_AI_CMD``:
+The AI step is off unless a command is available. Contract for ``TGPB_AI_CMD``:
 
 * The value is a command line (split like a shell would, but never run through a shell).
 * The prompt is written to the command's standard input as UTF-8.
@@ -9,10 +9,10 @@ The AI step is off unless a command is available. Contract for ``TGSEARCH_AI_CMD
 * It runs in an empty temporary directory, with telegram-promobot's own secrets (bot token,
   Telegram API credentials, ntfy settings) removed from its environment.
 
-Legacy behaviour is kept byte for byte: when ``TGSEARCH_AI_CMD`` is unset, an ``agy``
+Legacy behaviour is kept byte for byte: when ``TGPB_AI_CMD`` is unset, an ``agy``
 executable at ``~/.local/bin/agy`` or on ``PATH`` is used, and a value that names only an
 ``agy`` executable is also run the legacy way (prompt in ``--print=``, model and effort
-from ``TGSEARCH_AI_MODEL`` and ``TGSEARCH_AI_EFFORT``). ``TGSEARCH_DISABLE_AI=1`` turns the
+from ``TGPB_AI_MODEL`` and ``TGPB_AI_EFFORT``). ``TGPB_DISABLE_AI=1`` turns the
 whole feature off.
 """
 
@@ -42,15 +42,15 @@ TUNE_TIMEOUT = 75  # per AI round; prompts now carry real posts
 MIN_TIMEOUT, MAX_TIMEOUT = 5, 600
 # Never hand telegram-promobot's own secrets to a third-party command.
 SCRUBBED_ENV = (
-    "TGSEARCH_PROMOBOT_TOKEN",
-    "TGSEARCH_BOT_TOKEN",
-    "TGSEARCH_BOT_CHAT_ID",
+    "TGPB_PROMOBOT_TOKEN",
+    "TGPB_BOT_TOKEN",
+    "TGPB_BOT_CHAT_ID",
     "TELEGRAM_API_ID",
     "TELEGRAM_API_HASH",
     "NTFY_URL",
     "NTFY_TOPIC",
-    "TGSEARCH_NTFY_TOPIC",
-    "TGSEARCH_HEALTH_NTFY_TOPIC",
+    "TGPB_NTFY_TOPIC",
+    "TGPB_HEALTH_NTFY_TOPIC",
 )
 
 
@@ -101,9 +101,9 @@ def _is_agy(executable: str) -> bool:
 
 def resolve_command() -> AICommand | None:
     """The AI command to run, or None when the feature is off or nothing is installed."""
-    if os.getenv("TGSEARCH_DISABLE_AI", "").strip() == "1":
+    if os.getenv("TGPB_DISABLE_AI", "").strip() == "1":
         return None
-    configured = os.getenv("TGSEARCH_AI_CMD", "").strip()
+    configured = os.getenv("TGPB_AI_CMD", "").strip()
     if not configured:
         local_bin = Path.home() / ".local/bin/agy"
         found = str(local_bin) if local_bin.is_file() else shutil.which("agy")
@@ -130,7 +130,7 @@ def enabled() -> bool:
 
 
 def _timeout(default: int) -> int:
-    raw = os.getenv("TGSEARCH_AI_TIMEOUT", "").strip()
+    raw = os.getenv("TGPB_AI_TIMEOUT", "").strip()
     if not raw.isdigit():
         return default
     return max(MIN_TIMEOUT, min(MAX_TIMEOUT, int(raw)))
@@ -168,8 +168,8 @@ def _extract_json(raw: str) -> dict | None:
 
 
 def _agy_argv(agy: str, prompt: str, timeout: int) -> list[str]:
-    model = os.getenv("TGSEARCH_AI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
-    effort = os.getenv("TGSEARCH_AI_EFFORT", DEFAULT_EFFORT).strip() or DEFAULT_EFFORT
+    model = os.getenv("TGPB_AI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    effort = os.getenv("TGPB_AI_EFFORT", DEFAULT_EFFORT).strip() or DEFAULT_EFFORT
     print_timeout = f"{max(20, timeout - 5)}s"
     return [
         agy,

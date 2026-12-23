@@ -1,7 +1,7 @@
 # Chats PromoBot watches: one per line. Copy to ~/.config/tgsearch-watch/sources.
 #
 # - Use the @username of a public chat, or the numeric ID (-100... for channels and
-#   supergroups). `telegram-promobot chats --include-groups` lists every chat your account is in,
+#   supergroups). `tgpb chats --include-groups` lists every chat your account is in,
 #   with IDs in this form.
 # - Join each chat with your own Telegram account first: the bot reads through it.
 # - A line that starts with # is a comment. A comment after a chat on the same line is
