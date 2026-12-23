@@ -1,6 +1,5 @@
-# telegram-smart-search
+# PromoBot
 
-[![CI](https://github.com/lsstomas/telegram-smart-search/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/telegram-smart-search/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 
@@ -14,8 +13,28 @@ through **your own bot** when an offer under your price ceiling shows up.
 There is no shared server. Each person runs their own copy, on their PC or on their own
 VPS, with their own Telegram account and their own bot.
 
+## About this fork
+
+PromoBot started in [lsstomas/dealgram](https://github.com/lsstomas/dealgram), by Luis Felipe,
+who wrote the search tool, the first version of the bot and the deploy kit. This fork is
+maintained by [Isaque](https://github.com/isaquearauj) and adds:
+
+- **AI rules tested on real posts.** The AI review now reads real posts from your channels,
+  runs the rule it proposes through the same matcher the bot uses, and corrects it in a second
+  round when it would miss offers or let suspicious prices through.
+- **Local post archive.** 180 days of posts in SQLite with full-text search, so history
+  searches take seconds instead of querying Telegram each time.
+- **Health alerts.** Optional ntfy warnings when a service stops or the archive stalls.
+- **User-defined rules only.** The built-in product rules are gone; every alert is yours.
+- **More accurate prices.** Fixes for posts with several items, coupons, discounts and
+  installments.
+
+These changes are proposed to the original project in
+[pull request #2](https://github.com/lsstomas/dealgram/pull/2).
+
 ## Contents
 
+- [About this fork](#about-this-fork)
 - [Features](#features)
 - [Privacy model](#privacy-model)
 - [Install](#install)
@@ -92,8 +111,8 @@ Requires Python 3.10 or newer, on Linux or macOS. On Debian or Ubuntu, install t
 `python3-venv` package first.
 
 ```bash
-git clone https://github.com/lsstomas/telegram-smart-search.git
-cd telegram-smart-search
+git clone https://github.com/isaquearauj/promobot.git
+cd promobot
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e '.[live]'        # live search and PromoBot (adds Telethon)
 pip install -e '.[live,dev]'    # also pytest and ruff, for development
@@ -405,12 +424,12 @@ Log in **directly** as `tgsearch` over SSH, for example after copying your key w
 **2. Install** (as `tgsearch`):
 
 ```bash
-git clone https://github.com/lsstomas/telegram-smart-search.git ~/telegram-smart-search
-cd ~/telegram-smart-search
+git clone https://github.com/isaquearauj/promobot.git ~/promobot
+cd ~/promobot
 python3 -m venv .venv
 .venv/bin/pip install -e '.[live]'
 mkdir -p ~/.local/bin
-ln -sf ~/telegram-smart-search/.venv/bin/tgsearch ~/.local/bin/tgsearch
+ln -sf ~/promobot/.venv/bin/tgsearch ~/.local/bin/tgsearch
 install -d -m 700 ~/.config/tgsearch-watch ~/.local/share/tgsearch-watch
 ```
 
@@ -489,7 +508,7 @@ same lines.
 **8. Update:**
 
 ```bash
-cd ~/telegram-smart-search
+cd ~/promobot
 git pull --ff-only
 .venv/bin/pip install -e '.[live]'
 systemctl --user restart promobot-watch promobot-menu
