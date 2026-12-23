@@ -1,10 +1,18 @@
-<img src="docs/icon.svg" width="96" alt="">
+<div align="center">
 
-# telegram-smart-search
+<img src="docs/icon.svg" width="112" alt="">
 
-[![CI](https://github.com/lsstomas/telegram-smart-search/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/telegram-smart-search/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+# dealgram
+
+**Know when the price drops.** Deal search and price alerts from the Telegram channels you already follow.
+
+[![CI](https://github.com/lsstomas/dealgram/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/dealgram/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-098FD4)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-098FD4)
+
+[Features](#features) · [Install](#install) · [PromoBot](#promobot-your-personal-price-alert-bot) · [Deploy](#deploy-on-a-vps) · [Privacy](#privacy-model) · [Contributing](CONTRIBUTING.md)
+
+</div>
 
 A command-line tool and a personal Telegram alert bot for Brazilian deal channels. It reads
 the channels you already follow, through **your own Telegram account**, and pulls structured
@@ -85,8 +93,8 @@ Requires Python 3.10 or newer, on Linux or macOS. On Debian or Ubuntu, install t
 `python3-venv` package first.
 
 ```bash
-git clone https://github.com/lsstomas/telegram-smart-search.git
-cd telegram-smart-search
+git clone https://github.com/lsstomas/dealgram.git
+cd dealgram
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e '.[live]'        # live search and PromoBot (adds Telethon)
 pip install -e '.[live,dev]'    # also pytest and ruff, for development
@@ -377,12 +385,12 @@ Log in **directly** as `tgsearch` over SSH, for example after copying your key w
 **2. Install** (as `tgsearch`):
 
 ```bash
-git clone https://github.com/lsstomas/telegram-smart-search.git ~/telegram-smart-search
-cd ~/telegram-smart-search
+git clone https://github.com/lsstomas/dealgram.git ~/dealgram
+cd ~/dealgram
 python3 -m venv .venv
 .venv/bin/pip install -e '.[live]'
 mkdir -p ~/.local/bin
-ln -sf ~/telegram-smart-search/.venv/bin/tgsearch ~/.local/bin/tgsearch
+ln -sf ~/dealgram/.venv/bin/tgsearch ~/.local/bin/tgsearch
 install -d -m 700 ~/.config/tgsearch-watch ~/.local/share/tgsearch-watch
 ```
 
@@ -461,7 +469,7 @@ same lines.
 **8. Update:**
 
 ```bash
-cd ~/telegram-smart-search
+cd ~/dealgram
 git pull --ff-only
 .venv/bin/pip install -e '.[live]'
 systemctl --user restart promobot-watch promobot-menu

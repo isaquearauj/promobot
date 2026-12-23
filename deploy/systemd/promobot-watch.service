@@ -7,7 +7,7 @@
 
 [Unit]
 Description=tgsearch PromoBot watcher (real-time channel listener)
-Documentation=https://github.com/lsstomas/telegram-smart-search#deploy-on-a-vps
+Documentation=https://github.com/lsstomas/dealgram#deploy-on-a-vps
 
 [Service]
 Type=simple

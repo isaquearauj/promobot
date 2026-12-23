@@ -12,7 +12,7 @@
 
 [Unit]
 Description=tgsearch PromoBot menu (private bot chat)
-Documentation=https://github.com/lsstomas/telegram-smart-search#deploy-on-a-vps
+Documentation=https://github.com/lsstomas/dealgram#deploy-on-a-vps
 
 [Service]
 Type=simple

@@ -171,9 +171,7 @@ def _telethon_factory(session: str, api_id: int, api_hash: str) -> Any:
     try:
         from telethon import TelegramClient
     except ImportError as exc:  # pragma: no cover - depends on environment
-        raise LiveConfigError(
-            "live mode needs Telethon: pip install 'telegram-smart-search[live]'"
-        ) from exc
+        raise LiveConfigError("live mode needs Telethon: pip install 'dealgram[live]'") from exc
     return TelegramClient(session, api_id, api_hash)
 
 
