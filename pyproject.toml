@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "telegram-smart-search"
+name = "dealgram"
 version = "0.1.0"
 description = "Search Telegram offer channels locally and export prices, payment terms and coupons to CSV"
 readme = "README.md"
@@ -23,8 +23,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/lsstomas/telegram-smart-search"
-Issues = "https://github.com/lsstomas/telegram-smart-search/issues"
+Homepage = "https://github.com/lsstomas/dealgram"
+Issues = "https://github.com/lsstomas/dealgram/issues"
 
 [project.optional-dependencies]
 live = ["telethon>=1.30"]

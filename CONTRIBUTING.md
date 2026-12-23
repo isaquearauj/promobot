@@ -22,8 +22,8 @@ coupons and channel names. If you leaked a secret by accident, revoke it first (
 Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/lsstomas/telegram-smart-search.git
-cd telegram-smart-search
+git clone https://github.com/lsstomas/dealgram.git
+cd dealgram
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[live,dev]'
 ```
