@@ -1,7 +1,7 @@
 """Telegram API credentials: environment first, then a private file outside the project.
 
 ``TELEGRAM_API_ID`` and ``TELEGRAM_API_HASH`` always win. When they are absent,
-the credentials saved by ``tgsearch auth`` are read from
+the credentials saved by ``telegram-promobot auth`` are read from
 ``$XDG_CONFIG_HOME/tgsearch/credentials.json`` (default ``~/.config``). That
 file is created with ``0600`` permissions inside a ``0700`` directory, and it is
 refused if anyone other than the owner can read it.
@@ -94,7 +94,7 @@ def resolve(env: Mapping[str, str] | None = None) -> Credentials:
     creds = credentials_from_env(env) or load_saved(credentials_path(env))
     if creds is None:
         raise LiveConfigError(
-            f"no Telegram API credentials: run `tgsearch auth` in a terminal, or set "
+            f"no Telegram API credentials: run `telegram-promobot auth` in a terminal, or set "
             f"{ENV_API_ID} and {ENV_API_HASH}"
         )
     return creds

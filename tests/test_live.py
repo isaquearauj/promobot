@@ -45,7 +45,7 @@ def test_saved_credentials_are_private_and_round_trip(tmp_path):
 
 def test_resolve_prefers_env_then_file_and_never_prompts(tmp_path):
     env = {"XDG_CONFIG_HOME": str(tmp_path)}
-    with pytest.raises(LiveConfigError, match="tgsearch auth"):
+    with pytest.raises(LiveConfigError, match="telegram-promobot auth"):
         credentials.resolve(env)
     credentials.save(Credentials(7, HASH), credentials.credentials_path(env))
     assert credentials.resolve(env).api_id == 7
@@ -195,7 +195,7 @@ def test_non_interactive_client_refuses_to_log_in(tmp_path):
         async with live.open_client(Credentials(1, HASH), tmp_path / "s", factory=lambda *a: fake):
             pass
 
-    with pytest.raises(LiveConfigError, match="tgsearch auth"):
+    with pytest.raises(LiveConfigError, match="telegram-promobot auth"):
         asyncio.run(go())
     assert fake.started is False and fake.connected is False
 

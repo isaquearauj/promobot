@@ -2,12 +2,12 @@
 # Run by promobot-health-summary.timer; install it with promobot-health.service.
 
 [Unit]
-Description=tgsearch PromoBot daily summary (ntfy)
-Documentation=https://github.com/lsstomas/dealgram#health-alerts-optional
+Description=telegram-promobot PromoBot daily summary (ntfy)
+Documentation=https://github.com/lsstomas/telegram-promobot#health-alerts-optional
 
 [Service]
 Type=oneshot
 UMask=0077
 EnvironmentFile=%h/.config/tgsearch-watch/promobot.env
-ExecStart=%h/.local/bin/tgsearch promo-health summary --state %h/.local/share/tgsearch-watch/watch.sqlite3
+ExecStart=%h/.local/bin/telegram-promobot promo-health summary --state %h/.local/share/tgsearch-watch/watch.sqlite3
 NoNewPrivileges=yes

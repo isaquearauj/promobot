@@ -491,7 +491,7 @@ def test_systemd_units_use_real_cli_flags():
     assert units, "deploy/systemd/*.service missing"
     for unit in units:
         for argv in _exec_starts(unit):
-            assert argv[0].endswith("/tgsearch")
+            assert argv[0].endswith("/telegram-promobot")
             cli.build_parser().parse_args(argv[1:])  # exits on an unknown flag
 
 

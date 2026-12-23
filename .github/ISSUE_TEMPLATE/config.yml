@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security problem privately
-    url: https://github.com/lsstomas/dealgram/security/advisories/new
+    url: https://github.com/lsstomas/telegram-promobot/security/advisories/new
     about: Vulnerabilities go here, not in public issues.

@@ -17,7 +17,7 @@ message dumps. Rewrite any example post by hand with made-up names, links and co
 
 ## Environment
 
-- tgsearch version or commit:
+- telegram-promobot version or commit:
 - Python version:
 - OS (and systemd version if it is about the services):
 - Command or service involved (`promo-menu`, `watch-live`, `scan`...):

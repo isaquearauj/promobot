@@ -32,7 +32,7 @@ revoke the bot token in @BotFather (`/revoke`), and create a new API hash or AI 
   else.
 - Secrets are read from the environment or from `0600` files outside the repository, and
   are never printed, logged or passed on a command line.
-- The optional AI command runs without tgsearch's own secrets in its environment, but it
+- The optional AI command runs without telegram-promobot's own secrets in its environment, but it
   runs as the same user and can read the same files, including the session. Only configure
   a command you trust, and never one that auto-approves tool calls: the review prompt
   contains text from posts that strangers wrote.

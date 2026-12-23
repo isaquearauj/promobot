@@ -2,11 +2,11 @@
 
 <img src="docs/icon.svg" width="112" alt="">
 
-# dealgram
+# telegram-promobot
 
 **Know when the price drops.** Deal search and price alerts from the Telegram channels you already follow.
 
-[![CI](https://github.com/lsstomas/dealgram/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/dealgram/actions/workflows/ci.yml)
+[![CI](https://github.com/lsstomas/telegram-promobot/actions/workflows/ci.yml/badge.svg)](https://github.com/lsstomas/telegram-promobot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-098FD4)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-098FD4)
 
@@ -102,8 +102,8 @@ Requires Python 3.10 or newer, on Linux or macOS. On Debian or Ubuntu, install t
 `python3-venv` package first.
 
 ```bash
-git clone https://github.com/lsstomas/dealgram.git
-cd dealgram
+git clone https://github.com/lsstomas/telegram-promobot.git
+cd telegram-promobot
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e '.[live]'        # live search and PromoBot (adds Telethon)
 pip install -e '.[live,dev]'    # also pytest and ruff, for development
@@ -118,21 +118,21 @@ without installing it: `PYTHONPATH=src python -m tgsearch ...`
 → format **JSON**, then:
 
 ```bash
-tgsearch export -f ~/Downloads/ChatExport/result.json notebook -o notebooks.csv
+telegram-promobot export -f ~/Downloads/ChatExport/result.json notebook -o notebooks.csv
 ```
 
 **Live, from your account.**
 
 1. Create an API app at <https://my.telegram.org> → *API development tools*. You get an
    API ID and an API hash.
-2. Log in once, in an interactive terminal: `tgsearch auth`. It asks for the API ID and hash,
+2. Log in once, in an interactive terminal: `telegram-promobot auth`. It asks for the API ID and hash,
    then for your phone number, the login code Telegram sends you, and your 2FA password if
    you have one.
 3. Search chats you belong to:
 
    ```bash
-   tgsearch chats                                   # list your channels
-   tgsearch live -c @somechannel notebook --limit 300 -o out.csv
+   telegram-promobot chats                                   # list your channels
+   telegram-promobot live -c @somechannel notebook --limit 300 -o out.csv
    ```
 
 All options are in the [command-line reference](#command-line-reference).
@@ -145,8 +145,8 @@ Two long-running processes share one SQLite file (the *state*):
 
 | Process | Role |
 |---------|------|
-| `tgsearch watch-live` | Keeps one connection open with **your account**. Every new post in the chats listed in your *sources* file is matched against your active alerts, and matches go out through your bot within 1–3 s. Every 10 minutes it also reads anything it missed (after a restart or a network drop). Every post is also saved in the post archive (see below). It runs the channel-list search the menu asks for, so only one process ever uses your Telegram session. |
-| `tgsearch promo-menu` | Talks to **your bot**. It answers only your own user ID (`TGSEARCH_BOT_CHAT_ID`), in a private chat, and ignores everyone else. Alerts and menu state are saved in the state file. |
+| `telegram-promobot watch-live` | Keeps one connection open with **your account**. Every new post in the chats listed in your *sources* file is matched against your active alerts, and matches go out through your bot within 1–3 s. Every 10 minutes it also reads anything it missed (after a restart or a network drop). Every post is also saved in the post archive (see below). It runs the channel-list search the menu asks for, so only one process ever uses your Telegram session. |
+| `telegram-promobot promo-menu` | Talks to **your bot**. It answers only your own user ID (`TGSEARCH_BOT_CHAT_ID`), in a private chat, and ignores everyone else. Alerts and menu state are saved in the state file. |
 
 **History in seconds.** History searches and AI reviews read the post archive: any period,
 in a second or two, with the alert matcher deciding exactly as it does live. The first time
@@ -162,7 +162,7 @@ Without an archive (an install that never ran `watch-live`), the menu searches T
 directly, opening its own connection if `watch-live` is not running. A file lock keeps the
 two from ever using the session at the same time.
 
-`tgsearch watch` is the older polling alternative: one pass over the chats per run, meant
+`telegram-promobot watch` is the older polling alternative: one pass over the chats per run, meant
 for a timer (for example every 2 minutes). It takes the same `--chat`, `--sources` and
 `--state` options.
 
@@ -173,7 +173,7 @@ for a timer (for example every 2 minutes). It takes the same `--chat`, `--source
 3. **A bot.** In Telegram, talk to [@BotFather](https://t.me/BotFather): send `/newbot`, pick a
    name and a username ending in `bot`, and copy the token it gives you. Then open your new
    bot's chat and tap **Start**: a bot cannot message you before you do.
-4. **Your numeric user ID.** `tgsearch auth` prints it, and
+4. **Your numeric user ID.** `telegram-promobot auth` prints it, and
    [@userinfobot](https://t.me/userinfobot) also tells you. It becomes
    `TGSEARCH_BOT_CHAT_ID`.
 
@@ -183,7 +183,7 @@ The chats live in a *sources* file, `~/.config/tgsearch-watch/sources` by defaul
 per line, as a `@username` or a numeric ID.
 
 - **Join each chat with your own account first**: the bot reads through it.
-- `tgsearch chats --include-groups` lists every chat your account is in. The ID column is in
+- `telegram-promobot chats --include-groups` lists every chat your account is in. The ID column is in
   the form the sources file expects (`-100…` for channels and supergroups).
 - A line that starts with `#` is a comment. A comment after a chat on the same line is **not**
   supported: the whole line is read as the chat.
@@ -200,17 +200,17 @@ author's instance watches. Join each chat before you add it. The format is descr
 ```bash
 install -d -m 700 ~/.config/tgsearch-watch ~/.local/share/tgsearch-watch
 export TGSEARCH_SESSION=~/.local/share/tgsearch-watch/account
-tgsearch auth                                         # once; prints your user ID
+telegram-promobot auth                                         # once; prints your user ID
 install -m 600 deploy/promobot.env.example ~/.config/tgsearch-watch/promobot.env
 install -m 600 deploy/sources.example ~/.config/tgsearch-watch/sources
 # edit both files, then load the env file into this shell:
 set -a; . ~/.config/tgsearch-watch/promobot.env; set +a
-tgsearch watch-live --state ~/.local/share/tgsearch-watch/watch.sqlite3 \
+telegram-promobot watch-live --state ~/.local/share/tgsearch-watch/watch.sqlite3 \
     --sources ~/.config/tgsearch-watch/sources
 ```
 
 In a second terminal, load the env file the same way and run
-`tgsearch promo-menu --state ~/.local/share/tgsearch-watch/watch.sqlite3 --sources ~/.config/tgsearch-watch/sources`.
+`telegram-promobot promo-menu --state ~/.local/share/tgsearch-watch/watch.sqlite3 --sources ~/.config/tgsearch-watch/sources`.
 Then send `/menu` to your bot. For a machine that stays on, use the systemd services
 described in [Deploy on a VPS](#deploy-on-a-vps).
 
@@ -280,7 +280,7 @@ command-line tool that follows this contract:
 - The prompt arrives on the command's **standard input**, in UTF-8.
 - The command prints its answer on **standard output** and exits with status 0. The answer
   must contain one JSON object; a fenced `json` code block is fine.
-- It runs in an empty temporary directory, without tgsearch's own secrets in its
+- It runs in an empty temporary directory, without telegram-promobot's own secrets in its
   environment: the bot token, `TGSEARCH_BOT_CHAT_ID`, the Telegram API credentials and the
   ntfy settings are removed. Variables like `GEMINI_API_KEY` pass through.
 - It must answer within 75 s per round, or within `TGSEARCH_AI_TIMEOUT` seconds (5 to 600)
@@ -320,7 +320,7 @@ plain command line can't express, write a small wrapper script and point
 
 ```sh
 #!/bin/sh
-# ~/.local/bin/my-ai: tgsearch writes the prompt to stdin; print the model's answer.
+# ~/.local/bin/my-ai: telegram-promobot writes the prompt to stdin; print the model's answer.
 exec some-llm-cli --model some-model --prompt "$(cat)"
 ```
 
@@ -364,7 +364,7 @@ Environment variables:
 | `TGSEARCH_BOT_CHAT_ID` | same | Your numeric user ID: the only chat the bot answers and alerts. Required. |
 | `TGSEARCH_SESSION` | every live command | Telegram session path, without `.session`. Default `$XDG_DATA_HOME/tgsearch/tgsearch`; the systemd units use `~/.local/share/tgsearch-watch/account`. |
 | `TGSEARCH_SOURCES` | `promo-menu`, `watch-live`, `watch` | Sources file used when `--sources` and `--chat` are not given. Default `~/.config/tgsearch-watch/sources`. |
-| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | every live command | API credentials. They win over the file saved by `tgsearch auth`. |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | every live command | API credentials. They win over the file saved by `telegram-promobot auth`. |
 | `TGSEARCH_CREDENTIALS` | every live command | Path of the saved credentials file. Default `$XDG_CONFIG_HOME/tgsearch/credentials.json`. |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME` | everything | Base directories. Default `~/.config` and `~/.local/share`. |
 | `TGSEARCH_AI_CMD` | `promo-menu` | AI command for suggestions and reviews ([contract](#ai-review-optional)). Unset: `agy` if installed, otherwise off. |
@@ -383,7 +383,7 @@ Files:
 
 | Path | Contents |
 |------|----------|
-| `~/.config/tgsearch/credentials.json` | API ID and hash, written by `tgsearch auth` (`0600`) |
+| `~/.config/tgsearch/credentials.json` | API ID and hash, written by `telegram-promobot auth` (`0600`) |
 | `~/.local/share/tgsearch-watch/account.session` | The Telegram session the PromoBot units use (`TGSEARCH_SESSION`) |
 | `~/.local/share/tgsearch-watch/watch.sqlite3` | State: alerts, filters, menu, delivered offers, job queue (plus `-wal`, `-shm` and `.lock` files) |
 | `~/.config/tgsearch-watch/promobot.env` | Env file: bot token, your user ID, optional AI and ntfy settings (`0600`) |
@@ -415,23 +415,23 @@ Log in **directly** as `tgsearch` over SSH, for example after copying your key w
 **2. Install** (as `tgsearch`):
 
 ```bash
-git clone https://github.com/lsstomas/dealgram.git ~/dealgram
-cd ~/dealgram
+git clone https://github.com/lsstomas/telegram-promobot.git ~/telegram-promobot
+cd ~/telegram-promobot
 python3 -m venv .venv
 .venv/bin/pip install -e '.[live]'
 mkdir -p ~/.local/bin
-ln -sf ~/dealgram/.venv/bin/tgsearch ~/.local/bin/tgsearch
+ln -sf ~/telegram-promobot/.venv/bin/telegram-promobot ~/.local/bin/telegram-promobot
 install -d -m 700 ~/.config/tgsearch-watch ~/.local/share/tgsearch-watch
 ```
 
-The services start `~/.local/bin/tgsearch`, so the symlink is what they run. Log out and
+The services start `~/.local/bin/telegram-promobot`, so the symlink is what they run. Log out and
 back in so `~/.local/bin` is on your `PATH`, or call it by its full path.
 
 **3. Log in to Telegram**, interactively over SSH, with the session the services will use:
 
 ```bash
 export TGSEARCH_SESSION=~/.local/share/tgsearch-watch/account
-tgsearch auth
+telegram-promobot auth
 ```
 
 Type the API ID and hash, your phone number, the login code (it arrives in your Telegram
@@ -443,7 +443,7 @@ note it for step 5. Keep `TGSEARCH_SESSION` exported for steps 4 and 6.
 [Choosing the chats to watch](#choosing-the-chats-to-watch)), then:
 
 ```bash
-tgsearch chats --include-groups      # ID, kind, @username, title
+telegram-promobot chats --include-groups      # ID, kind, @username, title
 install -m 600 deploy/sources.example ~/.config/tgsearch-watch/sources
 nano ~/.config/tgsearch-watch/sources
 ```
@@ -499,7 +499,7 @@ same lines.
 **8. Update:**
 
 ```bash
-cd ~/dealgram
+cd ~/telegram-promobot
 git pull --ff-only
 .venv/bin/pip install -e '.[live]'
 systemctl --user restart promobot-watch promobot-menu
@@ -522,31 +522,31 @@ systemctl --user start promobot-watch promobot-menu
 Stopping first leaves the SQLite file consistent. The post archive is left out: it can be
 large, and `watch-live` downloads it again after a restore. The archive holds your session and bot
 token: store it like a password, or leave `.local/share/tgsearch-watch/account.session` out
-and log in again with `tgsearch auth` when you restore.
+and log in again with `telegram-promobot auth` when you restore.
 
 **Never run the same session on two machines.** Telegram revokes a session that is used
 from two IP addresses at once (`AuthKeyDuplicatedError`), and you have to log in again. To
-also use tgsearch on your PC, run `tgsearch auth` there to create a separate session. To
+also use telegram-promobot on your PC, run `telegram-promobot auth` there to create a separate session. To
 move the bot to a new server, stop the services on the old one before you start them on the
 new one. On the VPS itself, stop the services before running other commands with the
-services' session (`tgsearch chats` with `TGSEARCH_SESSION` set), or unset `TGSEARCH_SESSION`
+services' session (`telegram-promobot chats` with `TGSEARCH_SESSION` set), or unset `TGSEARCH_SESSION`
 to use a second session of your own.
 
 **Troubleshooting:**
 
-- *the session at … is not logged in; run `tgsearch auth`*: `auth` ran without
+- *the session at … is not logged in; run `telegram-promobot auth`*: `auth` ran without
   `TGSEARCH_SESSION`. Export it as in step 3 and log in again.
 - *The bot doesn't answer*: check that `TGSEARCH_BOT_CHAT_ID` is your own user ID and that
   you tapped **Start** in the bot's chat, then look for `promo_menu BotError` in the menu's
   log.
 - *watch-live: skipping chat …*: the account hasn't joined that chat, or the line is
   mistyped. If a numeric ID fails for a chat you did join, stop the services and run
-  `tgsearch chats --include-groups` once so the session learns it.
+  `telegram-promobot chats --include-groups` once so the session learns it.
 
 ### Health alerts (optional)
 
 If you already use [ntfy](#push-notifications-with-ntfy-optional), PromoBot can also tell
-you when something is wrong with it, through `tgsearch promo-health` and two timers in
+you when something is wrong with it, through `telegram-promobot promo-health` and two timers in
 `deploy/systemd/optional/`. Every 5 minutes it checks:
 
 | Alert | When |
@@ -574,8 +574,8 @@ TGSEARCH_HEALTH_NTFY_TOPIC=another-long-random-topic-name
 Try it without sending anything, then install the timers:
 
 ```bash
-~/.local/bin/tgsearch promo-health check --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
-~/.local/bin/tgsearch promo-health summary --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
+~/.local/bin/telegram-promobot promo-health check --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
+~/.local/bin/telegram-promobot promo-health summary --state ~/.local/share/tgsearch-watch/watch.sqlite3 --dry-run
 cp deploy/systemd/optional/promobot-health* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now promobot-health.timer promobot-health-summary.timer
@@ -602,15 +602,15 @@ In Telegram Desktop: open the channel → ⋮ → *Export chat history* → form
 (Or *Settings → Advanced → Export Telegram data* for every chat at once; both layouts work.)
 
 ```bash
-tgsearch export -f ~/Downloads/ChatExport/result.json notebook -o notebooks.csv
-tgsearch export -f a/result.json -f b/result.json "air fryer" --max-price 400 --sort price
-tgsearch export -f result.json ssd hd --any -x usado --since 2026-10-01 --delimiter ';'
+telegram-promobot export -f ~/Downloads/ChatExport/result.json notebook -o notebooks.csv
+telegram-promobot export -f a/result.json -f b/result.json "air fryer" --max-price 400 --sort price
+telegram-promobot export -f result.json ssd hd --any -x usado --since 2026-10-01 --delimiter ';'
 ```
 
 ### Live, from your account
 
 1. Create an API app at <https://my.telegram.org> → *API development tools*.
-2. Run `tgsearch auth` **in an interactive terminal**. It asks for the API ID and the API hash
+2. Run `telegram-promobot auth` **in an interactive terminal**. It asks for the API ID and the API hash
    (hidden input), connects, and logs in if the session is new: Telethon asks for your phone
    number, the login code and the 2FA password in that terminal. It prints how many dialogs
    of each kind the account has, never their names, and your own numeric user ID. When the
@@ -621,11 +621,11 @@ tgsearch export -f result.json ssd hd --any -x usado --since 2026-10-01 --delimi
 3. Search one or more chats you already belong to:
 
    ```bash
-   tgsearch live -c @somechannel -c https://t.me/otherchannel notebook --limit 300 -o out.csv
+   telegram-promobot live -c @somechannel -c https://t.me/otherchannel notebook --limit 300 -o out.csv
    ```
 
 Only `auth` (and `live` in an interactive terminal) can start a phone login. Every other
-command fails with a pointer to `tgsearch auth` when the session is not logged in, so scripts
+command fails with a pointer to `telegram-promobot auth` when the session is not logged in, so scripts
 and services never block on a prompt.
 
 The session is stored at `$XDG_DATA_HOME/tgsearch/tgsearch.session` (default
@@ -641,10 +641,10 @@ separately and merges the results by message id. `--limit` applies per chat and 
 ### Finding and archiving channels
 
 ```bash
-tgsearch chats                          # every broadcast channel you belong to
-tgsearch chats --include-groups         # also supergroups and groups
-tgsearch chats "air fryer" --days 30    # chats with hits, via Telegram's global search
-tgsearch fetch "air fryer" --discover --days 30 --archive ~/airfryer.jsonl
+telegram-promobot chats                          # every broadcast channel you belong to
+telegram-promobot chats --include-groups         # also supergroups and groups
+telegram-promobot chats "air fryer" --days 30    # chats with hits, via Telegram's global search
+telegram-promobot fetch "air fryer" --discover --days 30 --archive ~/airfryer.jsonl
 ```
 
 `chats` prints one tab-separated line per chat: ID, kind, `@username` and title. IDs are
@@ -659,8 +659,8 @@ out unless you pass `--include-groups`.
 ### Price studies for any product
 
 ```bash
-tgsearch scan "air fryer" -x usada --days 90          # prints the archive path
-tgsearch report "air fryer" -x usada -a ARCHIVE.jsonl --days 90 --min-price 150
+telegram-promobot scan "air fryer" -x usada --days 90          # prints the archive path
+telegram-promobot report "air fryer" -x usada -a ARCHIVE.jsonl --days 90 --min-price 150
 ```
 
 `scan` turns the terms into Telegram searches (with AND, the longest term is sent and the
@@ -829,10 +829,10 @@ The earliest message is kept. Later copies increase `duplicates` and are listed 
   chats; see [SECURITY.md](SECURITY.md) for what to do if one leaks and how to report a
   vulnerability privately.
 - Credentials are typed into your own terminal (the hash without echo), never passed as
-  arguments, which would end up in shell history. They are saved only by `tgsearch auth`, to
+  arguments, which would end up in shell history. They are saved only by `telegram-promobot auth`, to
   a `0600` file outside the project, and refused if anyone else can read that file. Their
   `repr` is masked, and tokens are never printed or logged.
-- tgsearch itself loads no `.env` file. The PromoBot env file is read by systemd (or by your
+- telegram-promobot itself loads no `.env` file. The PromoBot env file is read by systemd (or by your
   shell with `set -a; . file`), and must stay `0600`.
 - Sessions, archives, reports and the PromoBot state live under `~/.local/share/` and
   `~/.config/`, never in the project. `.gitignore` also excludes `*.session`, `.env*`,

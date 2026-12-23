@@ -1,4 +1,4 @@
-"""Command-line interface: ``tgsearch export ...`` and ``tgsearch live ...``."""
+"""Command-line interface: ``telegram-promobot export ...`` and ``telegram-promobot live ...``."""
 
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def _add_watch_chats(p: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="tgsearch",
+        prog="telegram-promobot",
         description="Search Telegram offers locally and export price/payment data to CSV.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -301,7 +301,7 @@ def _cmd_auth(args: argparse.Namespace) -> int:
     from .sources.live import check_session
 
     if not sys.stdin.isatty():
-        print("tgsearch: auth must run in an interactive terminal", file=sys.stderr)
+        print("telegram-promobot: auth must run in an interactive terminal", file=sys.stderr)
         return 2
     path = credentials.credentials_path()
     creds = (
@@ -551,14 +551,16 @@ def _run_live_command(args: argparse.Namespace) -> int:
     try:
         return _LIVE_COMMANDS[args.command](args)
     except LiveConfigError as exc:
-        print(f"tgsearch: {exc}", file=sys.stderr)
+        print(f"telegram-promobot: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
-        print("tgsearch: interrupted", file=sys.stderr)
+        print("telegram-promobot: interrupted", file=sys.stderr)
         return 130
     except Exception as exc:  # Telethon RPC errors; never print request payloads
         if type(exc).__module__.startswith("telethon"):
-            print(f"tgsearch: Telegram error: {type(exc).__name__}: {exc}", file=sys.stderr)
+            print(
+                f"telegram-promobot: Telegram error: {type(exc).__name__}: {exc}", file=sys.stderr
+            )
             return 1
         raise
 
@@ -574,13 +576,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             return _run_live_command(args)
         except ValueError as exc:
-            print(f"tgsearch: {exc}", file=sys.stderr)
+            print(f"telegram-promobot: {exc}", file=sys.stderr)
             return 2
     if args.command == "report":
         try:
             return _cmd_report(args)
         except (OSError, ValueError) as exc:
-            print(f"tgsearch: {exc}", file=sys.stderr)
+            print(f"telegram-promobot: {exc}", file=sys.stderr)
             return 1
 
     until = args.until + timedelta(days=1) if args.until else None
@@ -603,10 +605,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             _messages(args), query, filters, deduplicate=not args.no_dedupe, sort=args.sort
         )
     except LiveConfigError as exc:
-        print(f"tgsearch: {exc}", file=sys.stderr)
+        print(f"telegram-promobot: {exc}", file=sys.stderr)
         return 2
     except (OSError, ValueError) as exc:
-        print(f"tgsearch: {exc}", file=sys.stderr)
+        print(f"telegram-promobot: {exc}", file=sys.stderr)
         return 1
 
     if args.output:

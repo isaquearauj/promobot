@@ -6,7 +6,7 @@ The AI step is off unless a command is available. Contract for ``TGSEARCH_AI_CMD
 * The prompt is written to the command's standard input as UTF-8.
 * The command prints its answer on standard output and exits with status 0. The answer
   must contain one JSON object (a ```json fence around it is fine).
-* It runs in an empty temporary directory, with tgsearch's own secrets (bot token,
+* It runs in an empty temporary directory, with telegram-promobot's own secrets (bot token,
   Telegram API credentials, ntfy settings) removed from its environment.
 
 Legacy behaviour is kept byte for byte: when ``TGSEARCH_AI_CMD`` is unset, an ``agy``
@@ -40,7 +40,7 @@ DEFAULT_EFFORT = "medium"
 DEFAULT_TIMEOUT = 45
 TUNE_TIMEOUT = 75  # per AI round; prompts now carry real posts
 MIN_TIMEOUT, MAX_TIMEOUT = 5, 600
-# Never hand tgsearch's own secrets to a third-party command.
+# Never hand telegram-promobot's own secrets to a third-party command.
 SCRUBBED_ENV = (
     "TGSEARCH_PROMOBOT_TOKEN",
     "TGSEARCH_BOT_TOKEN",

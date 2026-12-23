@@ -1,10 +1,10 @@
 """Optional health alerts for a self-hosted PromoBot, sent to ntfy.
 
-`tgsearch promo-health check` is meant for a timer (every 5 minutes, see
+`telegram-promobot promo-health check` is meant for a timer (every 5 minutes, see
 deploy/systemd/optional/). It looks at the PromoBot services and at the status file
 watch-live writes next to the post archive, and sends a push only when something changes:
 a problem when it starts (repeated every REPEAT_HOURS while it lasts) and a short note when
-it is back to normal. `tgsearch promo-health summary` sends one daily overview.
+it is back to normal. `telegram-promobot promo-health summary` sends one daily overview.
 
 Nothing here reads posts or alerts: only service states and the archive's counters.
 """

@@ -7,12 +7,12 @@
 #   systemctl --user enable --now promobot-watch promobot-menu
 #   sudo loginctl enable-linger "$USER"    # keep them running after you log out
 #
-# ExecStart expects tgsearch at ~/.local/bin/tgsearch (a symlink to the virtualenv's
+# ExecStart expects telegram-promobot at ~/.local/bin/telegram-promobot (a symlink to the virtualenv's
 # script, see "Deploy on a VPS" in README.md). Change the path if you installed elsewhere.
 
 [Unit]
-Description=tgsearch PromoBot menu (private bot chat)
-Documentation=https://github.com/lsstomas/dealgram#deploy-on-a-vps
+Description=telegram-promobot PromoBot menu (private bot chat)
+Documentation=https://github.com/lsstomas/telegram-promobot#deploy-on-a-vps
 
 [Service]
 Type=simple
@@ -20,7 +20,7 @@ UMask=0077
 Environment=PYTHONUNBUFFERED=1
 Environment=TGSEARCH_SESSION=%h/.local/share/tgsearch-watch/account
 EnvironmentFile=%h/.config/tgsearch-watch/promobot.env
-ExecStart=%h/.local/bin/tgsearch promo-menu --state %h/.local/share/tgsearch-watch/watch.sqlite3 --sources %h/.config/tgsearch-watch/sources
+ExecStart=%h/.local/bin/telegram-promobot promo-menu --state %h/.local/share/tgsearch-watch/watch.sqlite3 --sources %h/.config/tgsearch-watch/sources
 Restart=on-failure
 RestartSec=5
 
