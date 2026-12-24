@@ -129,6 +129,19 @@ def save_filters(db: sqlite3.Connection, alert_id: int, cfg: dict) -> None:
     )
 
 
+def _next_alert_id(db: sqlite3.Connection) -> int:
+    """SQLite hands the highest id out again once its row is deleted. Old messages keep their
+    buttons, so a reused id would let one of them change, or delete, another alert."""
+    highest = db.execute("SELECT COALESCE(MAX(id), 0) FROM promo_alerts").fetchone()[0]
+    return max(highest, int(get(db, "last_alert_id") or 0)) + 1
+
+
+def delete_alert(db: sqlite3.Connection, alert_id: int) -> None:
+    put(db, "last_alert_id", str(_next_alert_id(db) - 1))
+    db.execute("DELETE FROM promo_alerts WHERE id = ?", (alert_id,))
+    db.execute("DELETE FROM promo_menu WHERE key = ?", (f"review_proposal:{alert_id}",))
+
+
 def keyboard(*rows):
     return {
         "inline_keyboard": [
@@ -158,11 +171,14 @@ def _send_home(bot: Bot, message_id: int | None = None) -> None:
     )
 
 
-def _send_alerts_list(db: sqlite3.Connection, bot: Bot, message_id: int | None) -> None:
+def _send_alerts_list(
+    db: sqlite3.Connection, bot: Bot, message_id: int | None, status: str = ""
+) -> None:
     items = alerts(db)
+    notice = f"{escape(status)}\n\n" if status else ""
     if not items:
         bot.message(
-            "<b>MEUS ALERTAS</b>\n\nVocê ainda não tem alertas cadastrados.",
+            f"{notice}<b>MEUS ALERTAS</b>\n\nVocê ainda não tem alertas cadastrados.",
             message_id=message_id,
             reply_markup=keyboard((("➕ Novo alerta", "new"),), (("↩️ Voltar", "home"),)),
             **HTML_OPTS,
@@ -179,7 +195,7 @@ def _send_alerts_list(db: sqlite3.Connection, bot: Bot, message_id: int | None) 
     ]
     rows.append((("➕ Novo alerta", "new"), ("↩️ Voltar", "home")))
     bot.message(
-        f"<b>MEUS ALERTAS ({len(items)})</b>\n"
+        f"{notice}<b>MEUS ALERTAS ({len(items)})</b>\n"
         f"<i>{subtitle}</i>\n\n"
         "Escolha um produto para gerenciar:",
         message_id=message_id,
@@ -275,7 +291,8 @@ def details(bot: Bot, alert: Alert, message_id: int | None, status: str = "") ->
                 (action_label, f"toggle:{alert.id}:{1 - alert.paused}"),
             ),
             (("⚙️ Filtros", f"filters:{alert.id}"), ("🕒 Histórico", f"hist_pick:{alert.id}")),
-            (("✨ Revisar com IA", f"review_run:{alert.id}"), ("↩️ Voltar", "list")),
+            (("✨ Revisar com IA", f"review_run:{alert.id}"), ("🗑 Excluir", f"delete:{alert.id}")),
+            (("↩️ Voltar", "list"),),
         ),
         **HTML_OPTS,
     )
@@ -848,8 +865,15 @@ def _create_pending_alert(db: sqlite3.Connection, bot: Bot, message_id: int, mod
                 filters_dict = {}
 
     db.execute(
-        "INSERT OR IGNORE INTO promo_alerts (product, label, ceiling, filters) VALUES (?, ?, ?, ?)",
-        (product, label, ceiling_cents, json.dumps(filters_dict, ensure_ascii=False)),
+        "INSERT OR IGNORE INTO promo_alerts (id, product, label, ceiling, filters) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (
+            _next_alert_id(db),
+            product,
+            label,
+            ceiling_cents,
+            json.dumps(filters_dict, ensure_ascii=False),
+        ),
     )
     put(db, "step", "")
     put(db, "ai_suggestion", "")
@@ -1384,6 +1408,33 @@ def handle_action(
             ),
             message_id=message_id,
             reply_markup=keyboard((("↩️ Voltar", f"filters:{alert.id}"),)),
+            **HTML_OPTS,
+        )
+    elif match := re.fullmatch(r"(delete|delete_yes):(\d+)", action):
+        put(db, "step", "")
+        alert = next((a for a in alerts(db) if a.id == int(match.group(2))), None)
+        if alert is None:
+            _send_alerts_list(db, bot, message_id, "ℹ️ Esse alerta já foi excluído.")
+            return
+        if match.group(1) == "delete_yes":
+            delete_alert(db, alert.id)
+            _send_alerts_list(db, bot, message_id, f"🗑 Alerta excluído: {alert.label}")
+            return
+        bot.message(
+            (
+                "<b>EXCLUIR ALERTA?</b>\n\n"
+                f"📦 <b>Produto:</b> {escape(alert.label)}\n"
+                f"🎯 <b>Teto:</b> {money(alert.ceiling)}\n\n"
+                "O alerta e os filtros dele serão apagados. Não dá para desfazer.\n"
+                "<i>Para só parar os avisos por um tempo, use Pausar.</i>"
+            ),
+            message_id=message_id,
+            reply_markup=keyboard(
+                (
+                    ("🗑 Sim, excluir", f"delete_yes:{alert.id}"),
+                    ("↩️ Cancelar", f"view:{alert.id}"),
+                ),
+            ),
             **HTML_OPTS,
         )
     elif match := re.fullmatch(r"(view|cap|toggle):(\d+)(?::([01]))?", action):

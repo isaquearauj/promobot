@@ -45,7 +45,7 @@ VPS, with their own Telegram account and their own bot.
 - **PromoBot**, a personal alert bot:
   - New posts are matched against your alerts as they arrive, with 1–3 s of delay.
   - You manage alerts from a menu inside your private chat with the bot: product, price
-    ceiling, blocked and required words, search variations, minimum price, pause and resume.
+    ceiling, blocked and required words, search variations, minimum price, pause, resume and delete.
   - **Your rules, not the code's.** There are no built-in products: every alert is a rule
     you create in the bot, saved in your own state file, never in the repository.
   - Each offer arrives as one message, edited instead of re-sent when the same offer is
@@ -221,7 +221,7 @@ The bot speaks Portuguese, like the channels it reads.
 | Command | What it does |
 |---------|--------------|
 | `/menu` (or `/start`) | Main menu: **Novo alerta**, **Meus alertas**, **Buscar histórico**, **Revisar / Otimizar**, **Canais monitorados** |
-| `/alertas` | Your alerts. Open one to change its ceiling, pause or resume it, edit its filters, see its history or review it with AI |
+| `/alertas` | Your alerts. Open one to change its ceiling, pause, resume or delete it, edit its filters, see its history or review it with AI |
 | `/historico` | Offers already posted for one alert, or for all of them, in the last 24 hours, 7 days, month or 6 months, cheapest first, with a market summary for the longer periods |
 | `/revisar` | AI review of an alert against 6 months of your chats (only when [AI review](#ai-review-optional) is on) |
 | `/canais` | The chats being watched, with names and links (refreshed every 6 hours, or on demand) |

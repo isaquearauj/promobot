@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -171,6 +172,54 @@ class PromoBotTests(unittest.TestCase):
                 self.assertEqual(
                     (saved.label, saved.ceiling, saved.paused), ("Air fryer", 39990, 0)
                 )
+
+    def test_menu_deletes_an_alert_only_after_confirmation(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            promo_menu.init(db)
+
+            def create(label):
+                promo_menu.put(db, "label", label)
+                promo_menu.put(db, "ceiling", "45000")
+                promo_menu.put(db, "step", "confirm")
+                promo_menu.handle_action(db, self.bot, "confirm", 1)
+                return promo_menu.alerts(db)[-1]
+
+            def buttons():
+                rows = self.bot.options[-1]["reply_markup"]["inline_keyboard"]
+                return [b["callback_data"] for row in rows for b in row]
+
+            keep, gone = create("Air fryer"), create("Fone <BT>")
+            self.assertIn(f"delete:{gone.id}", buttons())
+            promo_menu.put(db, f"review_proposal:{gone.id}", "{}")
+
+            promo_menu.handle_action(db, self.bot, f"delete:{gone.id}", 1)
+            self.assertEqual(len(promo_menu.alerts(db)), 2)
+            self.assertEqual(buttons(), [f"delete_yes:{gone.id}", f"view:{gone.id}"])
+
+            promo_menu.handle_action(db, self.bot, f"delete_yes:{gone.id}", 1)
+            self.assertEqual(promo_menu.alerts(db), [keep])
+            self.assertEqual(promo_menu.get(db, f"review_proposal:{gone.id}"), "")
+            self.assertIn("Alerta excluído: Fone &lt;BT&gt;", self.bot.messages[-1][0])
+
+            # A button left in an old message must not reach an alert created later.
+            newer = create("Monitor")
+            self.assertGreater(newer.id, gone.id)
+            promo_menu.handle_action(db, self.bot, f"delete_yes:{gone.id}", 1)
+            self.assertEqual(promo_menu.alerts(db), [keep, newer])
+            self.assertIn("já foi excluído", self.bot.messages[-1][0])
+
+    def test_menu_deletes_the_last_alert_and_the_product_can_be_added_again(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            promo_menu.init(db)
+            for expected_id in (1, 2):
+                promo_menu.put(db, "label", "Air fryer")
+                promo_menu.put(db, "ceiling", "45000")
+                promo_menu.put(db, "step", "confirm")
+                promo_menu.handle_action(db, self.bot, "confirm", 1)
+                self.assertEqual([a.id for a in promo_menu.alerts(db)], [expected_id])
+                promo_menu.handle_action(db, self.bot, f"delete_yes:{expected_id}", 1)
+                self.assertEqual(promo_menu.alerts(db), [])
+                self.assertIn("ainda não tem alertas", self.bot.messages[-1][0])
 
     def test_offer_reads_payment_without_using_shipping_as_product_price(self):
         post = Message(
