@@ -1,10 +1,10 @@
 """Optional health alerts for a self-hosted PromoBot, sent to ntfy.
 
-`tgsearch promo-health check` is meant for a timer (every 5 minutes, see
+`tgpb promo-health check` is meant for a timer (every 5 minutes, see
 deploy/systemd/optional/). It looks at the PromoBot services and at the status file
 watch-live writes next to the post archive, and sends a push only when something changes:
 a problem when it starts (repeated every REPEAT_HOURS while it lasts) and a short note when
-it is back to normal. `tgsearch promo-health summary` sends one daily overview.
+it is back to normal. `tgpb promo-health summary` sends one daily overview.
 
 Nothing here reads posts or alerts: only service states and the archive's counters.
 """
@@ -80,7 +80,7 @@ def services_down(units: Sequence[str] = UNITS) -> list[str]:
 
 def _max_bytes() -> int:
     try:
-        gb = float(os.getenv("TGSEARCH_HEALTH_MAX_GB", "") or DEFAULT_MAX_GB)
+        gb = float(os.getenv("TGPB_HEALTH_MAX_GB", "") or DEFAULT_MAX_GB)
     except ValueError:
         gb = DEFAULT_MAX_GB
     return int(gb * 1024**3)
@@ -175,8 +175,13 @@ def find_problems(status: dict, down: Sequence[str], now: float) -> list[Problem
     return problems
 
 
-def check(state: Path, notify: Notify, *, now: float | None = None, down=None) -> list[str]:
-    """Send what changed since the last check. Returns the titles sent."""
+def check(
+    state: Path, notify: Notify, *, now: float | None = None, down=None, remember: bool = True
+) -> list[str]:
+    """Send what changed since the last check. Returns the titles sent.
+
+    With remember=False (a dry run) nothing counts as sent, so the next check still alerts.
+    """
     now = time.time() if now is None else now
     memory_path = health_state_path(state)
     memory = _load(memory_path)
@@ -218,7 +223,7 @@ def check(state: Path, notify: Notify, *, now: float | None = None, down=None) -
         memory["archive_ready"] = True
         sent.append("Arquivo do PromoBot pronto")
 
-    if memory_path.parent.is_dir():
+    if remember and memory_path.parent.is_dir():
         _save(memory_path, memory)
     return sent
 
@@ -231,11 +236,11 @@ def summary_text(state: Path, *, down=None) -> str:
 
 
 def ntfy_sender() -> Notify | None:
-    """Sends to NTFY_URL, topic TGSEARCH_HEALTH_NTFY_TOPIC (or the alerts' topic)."""
+    """Sends to NTFY_URL, topic TGPB_HEALTH_NTFY_TOPIC (or the alerts' topic)."""
     base_url = os.getenv("NTFY_URL", "").strip().rstrip("/")
     topic = (
-        os.getenv("TGSEARCH_HEALTH_NTFY_TOPIC")
-        or os.getenv("TGSEARCH_NTFY_TOPIC")
+        os.getenv("TGPB_HEALTH_NTFY_TOPIC")
+        or os.getenv("TGPB_NTFY_TOPIC")
         or os.getenv("NTFY_TOPIC")
         or ""
     ).strip()

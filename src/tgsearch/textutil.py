@@ -38,6 +38,18 @@ _ANY_LINK = re.compile(
     re.IGNORECASE,
 )
 _TELEGRAM_LINK = re.compile(r"\b(?:t|telegram)\.me/", re.IGNORECASE)
+_TELEGRAM_POST = re.compile(
+    r"\b(?:t|telegram)\.me/(?:c/)?(?!joinchat/|addlist/)\w+/\d+(?![\w-])", re.IGNORECASE
+)
+_PRICE = re.compile(r"r\$\s*\d|\d\s*reais\b", re.IGNORECASE)
+
+
+def _points_to_chat(line: str) -> bool:
+    return bool(_TELEGRAM_LINK.search(line) and not _TELEGRAM_POST.search(line))
+
+
+def _priced(line: str) -> bool:
+    return bool(_PRICE.search(strip_invisible(line)))
 
 
 def words_only(text: str) -> str:
@@ -45,9 +57,14 @@ def words_only(text: str) -> str:
     Telegram chats ("💻 Só notebooks: t.me/...", "Grupo de ofertas: t.me/...") dropped.
 
     Channels end posts with ads for their other groups, and link paths hold random
-    letters ("tidd.ly/4aof"), so neither should make a product word match.
+    letters ("tidd.ly/4aof"), so neither should make a product word match. A line with a chat
+    link stays when it holds the post's only price: then it is the offer.
     """
-    lines = [line for line in text.splitlines() if not _TELEGRAM_LINK.search(line)]
+    lines = text.splitlines()
+    offer = [line for line in lines if not _points_to_chat(line)]
+    if not any(map(_priced, offer)):
+        offer = [line for line in lines if not _points_to_chat(line) or _priced(line)]
+    lines = offer
     return _ANY_LINK.sub(" ", "\n".join(lines))
 
 

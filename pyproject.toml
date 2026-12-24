@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "telegram-smart-search"
+name = "telegram-promobot"
 version = "0.1.0"
 description = "Search Telegram offer channels locally and export prices, payment terms and coupons to CSV"
 readme = "README.md"
@@ -23,8 +23,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/lsstomas/telegram-smart-search"
-Issues = "https://github.com/lsstomas/telegram-smart-search/issues"
+Homepage = "https://github.com/lsstomas/telegram-promobot"
+Issues = "https://github.com/lsstomas/telegram-promobot/issues"
 
 [project.optional-dependencies]
 live = ["telethon>=1.30"]
@@ -33,7 +33,8 @@ live = ["telethon>=1.30"]
 dev = ["pytest>=7", "ruff>=0.17,<0.18"]
 
 [project.scripts]
-tgsearch = "tgsearch.cli:main"
+tgpb = "tgsearch.cli:main"
+tgsearch = "tgsearch.cli:main"  # former command name, kept for existing installs
 
 [tool.setuptools.packages.find]
 where = ["src"]

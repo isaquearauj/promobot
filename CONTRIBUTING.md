@@ -22,8 +22,8 @@ coupons and channel names. If you leaked a secret by accident, revoke it first (
 Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/lsstomas/telegram-smart-search.git
-cd telegram-smart-search
+git clone https://github.com/lsstomas/telegram-promobot.git
+cd telegram-promobot
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e '.[live,dev]'
 ```
@@ -39,7 +39,7 @@ pytest
 ```
 
 Tests must use synthetic fixtures and fake clients only: no network, no real credentials, no
-real messages. `tests/conftest.py` clears every tgsearch environment variable, points `HOME`
+real messages. `tests/conftest.py` clears every telegram-promobot environment variable, points `HOME`
 at a temporary directory and turns the AI step off, so a test can never reach your account,
 your bot or an AI provider. Keep it that way: a test that needs the AI step sets up its own
 fake command (see `tests/test_selfhost.py`).

@@ -43,7 +43,13 @@ _INSTALLMENT_AFTER = re.compile(
     r"^\W*(?:(?:em|ate|parcelado|parcelados|no|cartao|credito|de|ou|/)\W+){0,4}"
     r"(?P<n>\d{1,2})\s?x(?![a-z0-9])"
 )
-# "R$ 300 parcelado" without the number of installments: not a price to compare.
+# "R$ 1.900 parcelado sem juros em 10x": the count comes after the interest.
+_COUNT_AFTER_INTEREST = re.compile(
+    r"^\W*parcelad[oa]s?\W+(?:sem|com|s)\W+juros\W+(?:em\W+)?(?:ate\W+)?"
+    r"(?P<n>\d{1,2})\s?x(?![a-z0-9])(?!\s*(?:de\s*)?r\$)"
+)
+# "R$ 300 parcelado" without the number of installments: one installment or the full price?
+# Kept apart in Terms.uncounted, because only the alert's own price range can tell.
 _UNCOUNTED_INSTALLMENTS = re.compile(r"^\W*(?:parcelad[oa]s?|nas\s+parcelas)\b(?!\W+(?:em\W+)?\d)")
 _ORIGINAL = re.compile(r"(?:\bde|\bantes|\bera|\bnormal|\bpreco\s+cheio)\W*$")
 _FROM = re.compile(r"\bpartir\W+de\W*$")
@@ -100,6 +106,7 @@ class Terms:
     coupon_discounts: tuple[str, ...] = ()  # "R$ 50.00", "10%"
     interest_free_anywhere: bool = False
     interest_charged_anywhere: bool = False
+    uncounted: list[PricePoint] = field(default_factory=list)  # "R$ 300 parcelado"
 
     def by_method(self, method: str) -> list[PricePoint]:
         return [p for p in self.points if p.method == method]
@@ -199,12 +206,23 @@ def _parse_line(raw: str, number: int, terms: Terms) -> None:
                 terms.original_price = amount
             continue
         currency = _currency(symbol)
-        inst = _INSTALLMENT_AFTER.search(after)
+        inst = _INSTALLMENT_AFTER.search(after) or _COUNT_AFTER_INTEREST.search(after)
         if inst and 2 <= int(inst.group("n")) <= 48:
             n = int(inst.group("n"))
             _stated_installments(terms, amount, currency, number, n, interest, rate, coupon_applied)
             continue
         if _UNCOUNTED_INSTALLMENTS.search(after):
+            terms.uncounted.append(
+                PricePoint(
+                    "installments",
+                    amount,
+                    currency,
+                    number,
+                    interest=interest,
+                    monthly_rate=rate,
+                    coupon_applied=coupon_applied,
+                )
+            )
             continue
         if _TOTAL_BEFORE.search(before) and any(
             p.line == number and p.method == "installments" for p in terms.points

@@ -54,9 +54,7 @@ class FakeBot:
 
 class PromoBotTests(unittest.TestCase):
     def setUp(self):
-        self._ai_patch = mock.patch.dict(
-            os.environ, {"TGSEARCH_DISABLE_AI": "1", "NTFY_ENABLED": "0"}
-        )
+        self._ai_patch = mock.patch.dict(os.environ, {"TGPB_DISABLE_AI": "1", "NTFY_ENABLED": "0"})
         self._ai_patch.start()
         self.addCleanup(self._ai_patch.stop)
         self.db = sqlite3.connect(":memory:")

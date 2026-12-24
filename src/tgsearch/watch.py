@@ -268,6 +268,8 @@ def extract_item_name(text: str, alert_label: str) -> str:
     return best_line
 
 
+# Below this share of the ceiling, "R$ 300 parcelado" is read as one installment.
+UNCOUNTED_MIN_SHARE = Decimal("0.4")
 _BLOCK_BREAK = re.compile(r"\n[ \t\u00a0]*\n")
 # A line made only of "_____", "-----", "➖➖➖" and the like separates products.
 _SEPARATOR_LINE = re.compile(r"^[ \t]*[-_=~*.•·—–➖━─]{4,}[ \t]*$", re.MULTILINE)
@@ -281,6 +283,38 @@ def _product_blocks(text: str) -> list[str]:
     return _BLOCK_BREAK.split(text)
 
 
+_LINK = re.compile(r"(?:https?://|www\.)\S+|\b[\w-]+\.(?:com|ly|me|net|br|io|la|to)\b/\S*")
+_COUPON_CODE = re.compile(r"\bcupo[mn]s?\b[^\w\n]*(?:de[^\w\n]+desconto[^\w\n]*)?[\w-]*")
+_PAYMENT_WORDS = frozenset(
+    "a ao anuncio app aqui ate avista boleto cada cartao com compre credito de desconto do em "
+    "final frete gratis hoje juros link loja mes na no o ou oferta pagamento pagando parcelado "
+    "parcelas pelo pix por preco produto r reais resgate so sem total usando use valor vezes via "
+    "vista x".split()
+)
+
+
+def _product_words(block: str) -> list[str]:
+    """Words of a block that are not links, amounts, coupons or payment terms."""
+    plain = _COUPON_CODE.sub(" ", _LINK.sub(" ", normalize(block)))
+    plain = re.sub(r"r\$\s*[\d.,]+|\b\d{1,2}\s*[x×]\b|\d+\s*%", " ", plain)
+    return [w for w in re.findall(r"[a-z0-9]+", plain) if w not in _PAYMENT_WORDS]
+
+
+def _alert_blocks(blocks: Sequence[str], priced: set[int], hits: set[int]) -> set[int]:
+    """`hits` plus the price-only blocks right below them ("No Pix: R$ 1.900")."""
+    kept = set(hits)
+    ours = False
+    for i, block in enumerate(blocks):
+        if i in hits:
+            ours = True
+            continue
+        if _product_words(block):
+            ours = False  # maybe another product's title, whose price comes next
+        elif ours and i in priced:
+            kept.add(i)
+    return kept
+
+
 def alert_segment(message: Message, profile: Profile) -> Message:
     """The part of a post that is about the alert's product.
 
@@ -288,15 +322,20 @@ def alert_segment(message: Message, profile: Profile) -> Message:
     ("Hisense ... R$ 1369" then "Samsung ... R$ 1699"). Pricing the whole post would
     take the cheapest product, not the one the alert is about, so when more than one
     block quotes a price and only some of them match the alert, keep those blocks plus
-    the blocks without a price (headers with the coupon, store, and so on).
+    the blocks without a price (headers with the coupon, store, and so on). A block with only
+    a price and how to pay it belongs to the product above it.
     """
     text = message.text
     blocks = _product_blocks(text)
-    priced = {i for i, block in enumerate(blocks) if parse_terms(block).points}
+    terms = [parse_terms(block) for block in blocks]
+    priced = {i for i, t in enumerate(terms) if t.points or t.uncounted}
     if len(priced) < 2:
         return message
     hits = {i for i in priced if profile.classify(blocks[i]).reason != "no_target_model"}
-    if not hits or hits == priced:
+    if not hits:
+        return message
+    hits = _alert_blocks(blocks, priced, hits)
+    if hits == priced:
         return message
     segment = "\n\n".join(b for i, b in enumerate(blocks) if i not in priced or i in hits)
     urls = message.urls
@@ -324,6 +363,18 @@ def _first_hit(words: Sequence[str], text: str) -> str:
 
 def _missing_name_words(alert: promo_menu.Alert, text: str) -> str:
     return " ".join(w for w in alert.label.split() if not Query(terms=[w]).matches(text))
+
+
+def _uncounted_price(post: Post, ceiling: int, min_price: int) -> list[PricePoint]:
+    """The amount of "R$ 1.900 parcelado", when it can be the full price for this alert and
+    not a single installment."""
+    floor = max(min_price, ceiling * UNCOUNTED_MIN_SHARE)
+    full = [
+        p
+        for p in post.terms.uncounted
+        if p.currency == "BRL" and promo_delivery.cents(p.amount) >= floor
+    ]
+    return [min(full, key=lambda p: p.amount)] if full else []
 
 
 def evaluate_alert(
@@ -357,12 +408,20 @@ def evaluate_alert(
         return Rejection("name", _missing_name_words(alert, message.text))
     if cfg["require_url"] and not post.url:
         return Rejection("no_url")
-    payments = _extract_promo_payments(post, profile.plausible)
+    min_price = int(cfg.get("min_price") or 0)
+    # Amounts below the minimum (a case, the shipping) are not this product's price.
+    plausible = profile.plausible
+    if min_price and plausible is None:
+        plausible = (Decimal(min_price) / 100, Decimal("1e12"))
+    payments = _extract_promo_payments(post, plausible) or _uncounted_price(
+        post, alert.ceiling, min_price
+    )
+    if not payments and plausible is not profile.plausible:
+        payments = _extract_promo_payments(build_post(message, profile), profile.plausible)
     if not payments:
         return Rejection("no_price")
     best = payments[0]
     price = promo_delivery.cents(best.amount)
-    min_price = int(cfg.get("min_price") or 0)
     if min_price and price < min_price:
         return Rejection("min_price", price=price)
     if price + (shipping or 0) > alert.ceiling:
@@ -472,12 +531,12 @@ def _scan_lock(state: Path) -> Iterator[None]:
 
 
 def _bot_from_env() -> promo_delivery.Bot:
-    token = os.environ.get("TGSEARCH_PROMOBOT_TOKEN", "")
-    chat_id = os.environ.get("TGSEARCH_BOT_CHAT_ID", "")
+    token = os.environ.get("TGPB_PROMOBOT_TOKEN", "")
+    chat_id = os.environ.get("TGPB_BOT_CHAT_ID", "")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(
         r"[1-9][0-9]*", chat_id
     ):
-        raise LiveConfigError("set TGSEARCH_PROMOBOT_TOKEN and TGSEARCH_BOT_CHAT_ID")
+        raise LiveConfigError("set TGPB_PROMOBOT_TOKEN and TGPB_BOT_CHAT_ID")
     return promo_delivery.Bot(token, int(chat_id))
 
 
@@ -501,6 +560,7 @@ HEARTBEAT_INTERVAL = 15
 # every 5 minutes for the VPS health checks, and the daily cleanup.
 ARCHIVE_PAGE_PAUSE = 1.0
 ARCHIVE_IDLE_SECONDS = 60.0
+ARCHIVE_RETRY_SECONDS = 3600.0
 ARCHIVE_STATUS_SECONDS = 300
 ARCHIVE_PRUNE_SECONDS = 24 * 3600
 
@@ -544,8 +604,14 @@ def _process_realtime_item(
     chat_key: str,
     item: Any,
     archive: sqlite3.Connection | None = None,
+    *,
+    caught_up: bool = True,
 ) -> int:
-    """Process one incoming Telethon message against active alerts and deliver immediately."""
+    """Process one incoming Telethon message against active alerts and deliver immediately.
+
+    Until the chat is caught up its cursor stays put, so the posts missed while the watcher
+    was down are still read; delivery ignores a post it has already sent.
+    """
     item_id = int(item.id)
     message = to_message(entity, item)
     _archive_post(archive, message, kind)
@@ -558,7 +624,8 @@ def _process_realtime_item(
     with db:
         for offer in offers:
             promo_delivery.enqueue(db, offer)
-        db.execute("INSERT OR REPLACE INTO cursors VALUES (?, ?)", (chat_key, item_id))
+        if caught_up:
+            db.execute("INSERT OR REPLACE INTO cursors VALUES (?, ?)", (chat_key, item_id))
     if offers:
         promo_delivery.deliver(db, bot)
         for offer in offers:
@@ -570,34 +637,60 @@ def _process_realtime_item(
     return len(offers)
 
 
+async def _catchup_chat(
+    client: Any,
+    db: sqlite3.Connection,
+    entry: tuple[Any, str, str],
+    targets: Sequence[tuple[promo_menu.Alert, Profile]],
+    archive: sqlite3.Connection | None,
+) -> int:
+    """Read what one chat posted since its cursor. Returns the number of offers queued."""
+    entity, kind, chat_key = entry
+    row = db.execute("SELECT last_id FROM cursors WHERE chat = ?", (chat_key,)).fetchone()
+    chat_offers: list[promo_delivery.Offer] = []
+    if row is None:
+        latest = await client.get_messages(entity, limit=1)
+        last_id = latest[0].id if latest else 0
+    else:
+        last_id = row[0]
+        async for item in client.iter_messages(entity, min_id=last_id, reverse=True):
+            last_id = max(last_id, item.id)
+            message = to_message(entity, item)
+            _archive_post(archive, message, kind)
+            if message:
+                chat_offers.extend(promo_matches(message, kind, targets))
+    with db:
+        for offer in chat_offers:
+            promo_delivery.enqueue(db, offer)
+        db.execute("INSERT OR REPLACE INTO cursors VALUES (?, ?)", (chat_key, last_id))
+    return len(chat_offers)
+
+
 async def _catchup_monitored(
     client: Any,
     db: sqlite3.Connection,
     monitored: dict[int, tuple[Any, str, str]],
     bot: promo_delivery.Bot,
     archive: sqlite3.Connection | None = None,
+    *,
+    caught_up: set[str] | None = None,
 ) -> None:
+    """Catch up every chat, adding each one read to `caught_up`. A chat that fails keeps its
+    cursor for the next round and does not stop the others."""
+    from telethon import errors
+
     targets = [(a, profile_for_alert(a)) for a in promo_menu.alerts(db, active_only=True)]
     enqueued = 0
-    for entity, kind, chat_key in monitored.values():
-        row = db.execute("SELECT last_id FROM cursors WHERE chat = ?", (chat_key,)).fetchone()
-        chat_offers: list[promo_delivery.Offer] = []
-        if row is None:
-            latest = await client.get_messages(entity, limit=1)
-            last_id = latest[0].id if latest else 0
-        else:
-            last_id = row[0]
-            async for item in client.iter_messages(entity, min_id=last_id, reverse=True):
-                last_id = max(last_id, item.id)
-                message = to_message(entity, item)
-                _archive_post(archive, message, kind)
-                if message:
-                    chat_offers.extend(promo_matches(message, kind, targets))
-        with db:
-            for offer in chat_offers:
-                promo_delivery.enqueue(db, offer)
-            db.execute("INSERT OR REPLACE INTO cursors VALUES (?, ?)", (chat_key, last_id))
-        enqueued += len(chat_offers)
+    for entry in monitored.values():
+        try:
+            enqueued += await _catchup_chat(client, db, entry, targets, archive)
+        except Exception as exc:
+            print(f"watch-live catch-up error: {entry[2]}: {exc}", file=sys.stderr, flush=True)
+            if isinstance(exc, errors.FloodWaitError):
+                break  # Telegram asked for a pause: the other chats wait for the next round
+            continue
+        if caught_up is not None:
+            caught_up.add(entry[2])
     if enqueued or db.execute("SELECT 1 FROM promo_outbox LIMIT 1").fetchone():
         promo_delivery.deliver(db, bot)
 
@@ -641,13 +734,24 @@ async def _handle_job(
 
 
 async def _backfill_step(
-    client: Any, archive: sqlite3.Connection, monitored: dict[int, tuple[Any, str, str]]
+    client: Any,
+    archive: sqlite3.Connection,
+    monitored: dict[int, tuple[Any, str, str]],
+    retry_at: dict[int, float] | None = None,
 ) -> bool:
     """Download one page of older posts for a chat not yet archived back to the window's
-    start. False when every monitored chat is complete."""
+    start. False when there is nothing to download now.
+
+    A chat that cannot be read (the account left it, for example) is set aside in `retry_at`
+    for ARCHIVE_RETRY_SECONDS so the others go on.
+    """
+    from telethon import errors
+
     from . import promo_archive
 
-    nxt = promo_archive.next_backfill(archive)
+    retry_at = {} if retry_at is None else retry_at
+    waiting = {chat for chat, when in retry_at.items() if when > time.monotonic()}
+    nxt = promo_archive.next_backfill(archive, waiting)
     if nxt is None:
         return False
     chat_id, offset_id = nxt
@@ -657,15 +761,27 @@ async def _backfill_step(
     entity, kind, _key = monitored[chat_id]
     edge = promo_archive.horizon()
     oldest_id, oldest_date, count, done = offset_id, None, 0, False
-    async for item in client.iter_messages(
-        entity, offset_id=offset_id, limit=promo_archive.BACKFILL_PAGE
-    ):
-        count += 1
-        if item.date and item.date < edge:
-            done = True
-            break
-        oldest_id, oldest_date = int(item.id), item.date
-        _archive_post(archive, to_message(entity, item), kind)
+    try:
+        async for item in client.iter_messages(
+            entity, offset_id=offset_id, limit=promo_archive.BACKFILL_PAGE
+        ):
+            count += 1
+            if item.date and item.date < edge:
+                done = True
+                break
+            oldest_id, oldest_date = int(item.id), item.date
+            _archive_post(archive, to_message(entity, item), kind)
+    except errors.FloodWaitError:
+        raise
+    except (ValueError, errors.RPCError) as exc:
+        retry_at[chat_id] = time.monotonic() + ARCHIVE_RETRY_SECONDS
+        print(
+            f"watch-live archive: cannot read chat {chat_id} ({type(exc).__name__}), "
+            "going on with the others",
+            file=sys.stderr,
+            flush=True,
+        )
+        return True
     if count < promo_archive.BACKFILL_PAGE:
         done = True  # reached the chat's first post
     promo_archive.record_backfill(archive, chat_id, oldest_id, oldest_date, done)
@@ -747,6 +863,7 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
             promo_jobs.touch_heartbeat(db)
 
             delivery_lock = asyncio.Lock()
+            caught_up: set[str] = set()
 
             @client.on(events.NewMessage())
             async def _on_new_message(event: Any) -> None:
@@ -757,7 +874,14 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                 async with delivery_lock:
                     try:
                         _process_realtime_item(
-                            db, bot, entity, kind, chat_key, event.message, archive
+                            db,
+                            bot,
+                            entity,
+                            kind,
+                            chat_key,
+                            event.message,
+                            archive,
+                            caught_up=chat_key in caught_up,
                         )
                     except Exception as exc:
                         print(f"watch-live event error: {exc}", file=sys.stderr, flush=True)
@@ -766,7 +890,9 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                 while not stop_event.is_set():
                     async with delivery_lock:
                         try:
-                            await _catchup_monitored(client, db, monitored, bot, archive)
+                            await _catchup_monitored(
+                                client, db, monitored, bot, archive, caught_up=caught_up
+                            )
                         except Exception as exc:
                             print(f"watch-live reconcile error: {exc}", file=sys.stderr, flush=True)
                     try:
@@ -806,6 +932,7 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                 from telethon import errors
 
                 last_prune = last_status = float("-inf")
+                retry_at: dict[int, float] = {}
                 status_file = promo_archive.status_path(state)
                 while not stop_event.is_set():
                     now_mono = time.monotonic()
@@ -818,7 +945,7 @@ async def run_live(chats: Sequence[str], state: Path, session: Path | None) -> N
                         if now_mono - last_status >= ARCHIVE_STATUS_SECONDS:
                             promo_archive.write_status(archive, status_file, archive_file)
                             last_status = now_mono
-                        if await _backfill_step(client, archive, monitored):
+                        if await _backfill_step(client, archive, monitored, retry_at):
                             wait = ARCHIVE_PAGE_PAUSE
                     except errors.FloodWaitError as exc:
                         wait = float(exc.seconds) + 5

@@ -75,6 +75,6 @@ def read_archive(path: Path) -> Iterator[Message]:
             try:
                 message = _message(json.loads(line))
             except (KeyError, TypeError, ValueError) as exc:
-                raise ValueError(f"{path}:{number}: not a tgsearch archive line") from exc
+                raise ValueError(f"{path}:{number}: not a telegram-promobot archive line") from exc
             latest[(message.chat_id or message.chat, message.message_id)] = message
     yield from latest.values()

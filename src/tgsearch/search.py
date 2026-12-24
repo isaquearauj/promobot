@@ -16,6 +16,8 @@ from .textutil import normalize, words_only
 _THOUSANDS = re.compile(r"\d{1,3}(?:[.\s]\d{3})+|\d{4,}")
 # "12x", "12 x" and "12×" after a bare number are installment counts, not the product.
 _NOT_INSTALLMENT = r"(?!\s?[x×](?![a-z]))"
+# Blocking "4000" (a "4k" screen) must not block an offer that costs R$ 4.000.
+_PRICE = re.compile(r"r\$\s*\d[\d.,]*|(?<![\w.,])\d[\d.,]*\s*reais\b")
 
 
 def _word_pattern(word: str, *, last: bool) -> str:
@@ -55,8 +57,10 @@ class Query:
 
     def matches(self, text: str) -> bool:
         norm = normalize(words_only(text))
-        if any(p.search(norm) for p in self._exclude):
-            return False
+        if self._exclude:
+            unpriced = _PRICE.sub(" ", norm)
+            if any(p.search(unpriced) for p in self._exclude):
+                return False
         if not self._include:
             return True
         hits = (p.search(norm) for p in self._include)

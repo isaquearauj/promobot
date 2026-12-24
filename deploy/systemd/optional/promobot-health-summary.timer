@@ -1,7 +1,7 @@
 # Optional: sends the PromoBot daily summary at 09:00 (server time).
 
 [Unit]
-Description=tgsearch PromoBot daily summary at 09:00
+Description=telegram-promobot PromoBot daily summary at 09:00
 
 [Timer]
 OnCalendar=*-*-* 09:00:00

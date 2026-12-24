@@ -45,7 +45,7 @@ def test_saved_credentials_are_private_and_round_trip(tmp_path):
 
 def test_resolve_prefers_env_then_file_and_never_prompts(tmp_path):
     env = {"XDG_CONFIG_HOME": str(tmp_path)}
-    with pytest.raises(LiveConfigError, match="tgsearch auth"):
+    with pytest.raises(LiveConfigError, match="tgpb auth"):
         credentials.resolve(env)
     credentials.save(Credentials(7, HASH), credentials.credentials_path(env))
     assert credentials.resolve(env).api_id == 7
@@ -72,7 +72,7 @@ def test_prompt_reads_hash_through_the_secret_reader():
 def test_default_session_path_is_outside_project(tmp_path):
     path = live.default_session_path({"XDG_DATA_HOME": str(tmp_path)})
     assert path == tmp_path / "tgsearch" / "tgsearch"
-    override = live.default_session_path({"TGSEARCH_SESSION": str(tmp_path / "s")})
+    override = live.default_session_path({"TGPB_SESSION": str(tmp_path / "s")})
     assert override == tmp_path / "s"
 
 
@@ -195,7 +195,7 @@ def test_non_interactive_client_refuses_to_log_in(tmp_path):
         async with live.open_client(Credentials(1, HASH), tmp_path / "s", factory=lambda *a: fake):
             pass
 
-    with pytest.raises(LiveConfigError, match="tgsearch auth"):
+    with pytest.raises(LiveConfigError, match="tgpb auth"):
         asyncio.run(go())
     assert fake.started is False and fake.connected is False
 

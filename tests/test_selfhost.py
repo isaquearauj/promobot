@@ -30,7 +30,7 @@ REPLY = {
 @pytest.fixture
 def ai_env(monkeypatch, tmp_path):
     """AI switched on, nothing configured, an empty PATH and a fresh HOME."""
-    monkeypatch.delenv("TGSEARCH_DISABLE_AI", raising=False)
+    monkeypatch.delenv("TGPB_DISABLE_AI", raising=False)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", str(bin_dir))
@@ -55,7 +55,7 @@ def test_ai_is_off_when_nothing_is_configured_or_installed(ai_env):
 def test_disable_switch_wins_over_an_installed_agy(ai_env, monkeypatch):
     _script(ai_env / "agy", "")
     assert promo_ai.enabled() is True
-    monkeypatch.setenv("TGSEARCH_DISABLE_AI", "1")
+    monkeypatch.setenv("TGPB_DISABLE_AI", "1")
     assert promo_ai.enabled() is False
 
 
@@ -63,7 +63,7 @@ def test_unset_command_keeps_the_legacy_agy_invocation_byte_for_byte(ai_env, mon
     agy = Path.home() / ".local/bin/agy"
     agy.parent.mkdir(parents=True)
     _script(agy, "")
-    monkeypatch.setenv("TGSEARCH_PROMOBOT_TOKEN", "123:secret")
+    monkeypatch.setenv("TGPB_PROMOBOT_TOKEN", "123:secret")
     calls = []
 
     def fake_run(argv, **kwargs):
@@ -92,17 +92,17 @@ def test_unset_command_keeps_the_legacy_agy_invocation_byte_for_byte(ai_env, mon
     assert kwargs["stdin"] is subprocess.DEVNULL
     assert kwargs["timeout"] == 75
     assert kwargs["capture_output"] is True and kwargs["text"] is True
-    assert "TGSEARCH_PROMOBOT_TOKEN" not in kwargs["env"]
+    assert "TGPB_PROMOBOT_TOKEN" not in kwargs["env"]
 
     assert len(calls) == 1  # no real posts to test, so no second round
 
 
 def test_agy_named_in_the_variable_honours_model_effort_and_timeout(ai_env, monkeypatch):
     _script(ai_env / "agy", "")
-    monkeypatch.setenv("TGSEARCH_AI_CMD", "agy")
-    monkeypatch.setenv("TGSEARCH_AI_MODEL", "gemini-4-hydrogen")
-    monkeypatch.setenv("TGSEARCH_AI_EFFORT", "low")
-    monkeypatch.setenv("TGSEARCH_AI_TIMEOUT", "90")
+    monkeypatch.setenv("TGPB_AI_CMD", "agy")
+    monkeypatch.setenv("TGPB_AI_MODEL", "gemini-4-hydrogen")
+    monkeypatch.setenv("TGPB_AI_EFFORT", "low")
+    monkeypatch.setenv("TGPB_AI_TIMEOUT", "90")
     calls = []
     monkeypatch.setattr(
         promo_ai.subprocess,
@@ -120,20 +120,20 @@ def test_a_bare_path_with_spaces_is_one_executable(tmp_path, ai_env, monkeypatch
     agy = tmp_path / "my tools" / "agy"
     agy.parent.mkdir()
     _script(agy, "")
-    monkeypatch.setenv("TGSEARCH_AI_CMD", str(agy))
+    monkeypatch.setenv("TGPB_AI_CMD", str(agy))
     assert promo_ai.resolve_command() == promo_ai.AICommand((str(agy),), legacy_agy=True)
 
 
 def test_generic_command_is_split_and_resolved_on_path(ai_env, monkeypatch):
     _script(ai_env / "gemini", "")
-    monkeypatch.setenv("TGSEARCH_AI_CMD", "gemini --model flash")
+    monkeypatch.setenv("TGPB_AI_CMD", "gemini --model flash")
     command = promo_ai.resolve_command()
     assert command == promo_ai.AICommand(
         (str(ai_env / "gemini"), "--model", "flash"), legacy_agy=False
     )
-    monkeypatch.setenv("TGSEARCH_AI_CMD", "not-installed --x")
+    monkeypatch.setenv("TGPB_AI_CMD", "not-installed --x")
     assert promo_ai.resolve_command() is None
-    monkeypatch.setenv("TGSEARCH_AI_CMD", 'broken "quote')
+    monkeypatch.setenv("TGPB_AI_CMD", 'broken "quote')
     assert promo_ai.resolve_command() is None
 
 
@@ -141,7 +141,7 @@ def test_generic_command_is_split_and_resolved_on_path(ai_env, monkeypatch):
     ("raw", "expected"), [("", 40), ("abc", 40), ("1", 5), ("90", 90), ("9999", 600)]
 )
 def test_timeout_override_is_bounded(monkeypatch, raw, expected):
-    monkeypatch.setenv("TGSEARCH_AI_TIMEOUT", raw)
+    monkeypatch.setenv("TGPB_AI_TIMEOUT", raw)
     assert promo_ai._timeout(40) == expected
 
 
@@ -156,16 +156,16 @@ def test_generic_command_gets_the_prompt_on_stdin_in_a_clean_place(ai_env, monke
         "prompt = sys.stdin.read()\n"
         "json.dump({'args': sys.argv[1:], 'cwd_empty': os.listdir('.') == [],\n"
         "           'cwd': os.getcwd(), 'prompt_ok': 'Regra atual' in prompt,\n"
-        "           'token': os.environ.get('TGSEARCH_PROMOBOT_TOKEN'),\n"
+        "           'token': os.environ.get('TGPB_PROMOBOT_TOKEN'),\n"
         "           'api_hash': os.environ.get('TELEGRAM_API_HASH'),\n"
-        "           'model': os.environ.get('TGSEARCH_AI_MODEL')},\n"
+        "           'model': os.environ.get('TGPB_AI_MODEL')},\n"
         "          open(os.environ['FAKE_AI_REPORT'], 'w'))\n"
         f"print('```json')\nprint(json.dumps({REPLY!r}))\nprint('```')\n",
     )
-    monkeypatch.setenv("TGSEARCH_AI_CMD", "fake-ai --model flash")
+    monkeypatch.setenv("TGPB_AI_CMD", "fake-ai --model flash")
     monkeypatch.setenv("FAKE_AI_REPORT", str(report))
-    monkeypatch.setenv("TGSEARCH_AI_MODEL", "visible-to-wrappers")
-    monkeypatch.setenv("TGSEARCH_PROMOBOT_TOKEN", "123:secret")
+    monkeypatch.setenv("TGPB_AI_MODEL", "visible-to-wrappers")
+    monkeypatch.setenv("TGPB_PROMOBOT_TOKEN", "123:secret")
     monkeypatch.setenv("TELEGRAM_API_HASH", "0" * 32)
 
     result = promo_ai.tune_alert("Parafusadeira TB-21PX", 12000, {}, [])
@@ -204,14 +204,14 @@ def test_failures_are_logged_without_prompt_or_output(ai_env, monkeypatch, capsy
         ai_env / "fail-ai",
         "import sys\nsys.stdin.read()\nprint('Parafusadeira leaked')\nsys.exit(3)\n",
     )
-    monkeypatch.setenv("TGSEARCH_AI_CMD", "fail-ai")
+    monkeypatch.setenv("TGPB_AI_CMD", "fail-ai")
     assert promo_ai.tune_alert("Parafusadeira TB-21PX", 12000, {}, []) is None
     err = capsys.readouterr().err
     assert "promo_ai: fail-ai exited with status 3" in err
     assert "Parafusadeira" not in err
 
     _script(ai_env / "chatty-ai", "import sys\nsys.stdin.read()\nprint('no json here')\n")
-    monkeypatch.setenv("TGSEARCH_AI_CMD", "chatty-ai")
+    monkeypatch.setenv("TGPB_AI_CMD", "chatty-ai")
     assert promo_ai.tune_alert("SSD", 50000, {}, []) is None
     assert "printed no JSON object" in capsys.readouterr().err
 
@@ -275,11 +275,11 @@ def test_ai_buttons_and_review_explain_how_to_turn_ai_on(menu_db, monkeypatch):
     bot = FakeBot()
 
     promo_menu.handle_action(menu_db, bot, f"flt_ai:{alert.id}", 5)
-    assert "TGSEARCH_AI_CMD" in bot.messages[-1][0]
+    assert "TGPB_AI_CMD" in bot.messages[-1][0]
     _say(menu_db, bot, "/revisar")
     assert "IA está desligada" in bot.messages[-1][0]
     promo_menu.handle_action(menu_db, bot, f"review_run:{alert.id}", 6)
-    assert "TGSEARCH_AI_CMD" in bot.messages[-1][0]
+    assert "TGPB_AI_CMD" in bot.messages[-1][0]
 
 
 # --- sources files: same parsing as before, now also for watch and watch-live --------------
@@ -317,7 +317,7 @@ def test_explicit_chats_do_not_read_the_default_file(monkeypatch, tmp_path):
     assert cli._watch_chats(_watch_args()) == ["@from_default"]
     env_file = tmp_path / "env-sources"
     env_file.write_text("@from_env\n", encoding="utf-8")
-    monkeypatch.setenv("TGSEARCH_SOURCES", str(env_file))
+    monkeypatch.setenv("TGPB_SOURCES", str(env_file))
     assert cli._watch_chats(_watch_args()) == ["@from_env"]
 
 
@@ -491,7 +491,7 @@ def test_systemd_units_use_real_cli_flags():
     assert units, "deploy/systemd/*.service missing"
     for unit in units:
         for argv in _exec_starts(unit):
-            assert argv[0].endswith("/tgsearch")
+            assert argv[0].endswith("/tgpb")
             cli.build_parser().parse_args(argv[1:])  # exits on an unknown flag
 
 

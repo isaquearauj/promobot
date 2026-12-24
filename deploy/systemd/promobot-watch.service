@@ -6,16 +6,16 @@
 # the install commands, and "Deploy on a VPS" in README.md for the whole setup.
 
 [Unit]
-Description=tgsearch PromoBot watcher (real-time channel listener)
-Documentation=https://github.com/lsstomas/telegram-smart-search#deploy-on-a-vps
+Description=telegram-promobot PromoBot watcher (real-time channel listener)
+Documentation=https://github.com/lsstomas/telegram-promobot#deploy-on-a-vps
 
 [Service]
 Type=simple
 UMask=0077
 Environment=PYTHONUNBUFFERED=1
-Environment=TGSEARCH_SESSION=%h/.local/share/tgsearch-watch/account
+Environment=TGPB_SESSION=%h/.local/share/tgsearch-watch/account
 EnvironmentFile=%h/.config/tgsearch-watch/promobot.env
-ExecStart=%h/.local/bin/tgsearch watch-live --state %h/.local/share/tgsearch-watch/watch.sqlite3 --sources %h/.config/tgsearch-watch/sources
+ExecStart=%h/.local/bin/tgpb watch-live --state %h/.local/share/tgsearch-watch/watch.sqlite3 --sources %h/.config/tgsearch-watch/sources
 Restart=always
 RestartSec=5
 
