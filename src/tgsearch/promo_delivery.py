@@ -90,8 +90,9 @@ class Bot:
             except (OSError, ValueError):
                 description = ""
             raise BotError(description or "Falha ao acessar a API do Telegram") from None
-        except (OSError, ValueError):
-            raise BotError() from None
+        except (OSError, ValueError) as error:
+            cause = type(getattr(error, "reason", error)).__name__
+            raise BotError(f"Falha ao acessar a API do Telegram ({cause})") from None
         if not data.get("ok"):
             raise BotError(data.get("description") or "Falha ao acessar a API do Telegram")
         return data["result"]
