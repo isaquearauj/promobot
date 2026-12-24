@@ -520,7 +520,7 @@ def _cmd_promo_menu(args: argparse.Namespace) -> int:
     import re
 
     from .credentials import LiveConfigError
-    from .promo_delivery import Bot
+    from .promo_menu import MenuBot
     from .promo_menu import run as run_menu
 
     token = os.getenv("TGPB_PROMOBOT_TOKEN", "")
@@ -529,7 +529,8 @@ def _cmd_promo_menu(args: argparse.Namespace) -> int:
         r"[1-9][0-9]*", chat_id
     ):
         raise LiveConfigError("Configure TGPB_PROMOBOT_TOKEN e TGPB_BOT_CHAT_ID.")
-    run_menu(args.state, Bot(token, int(chat_id)), sources_file=args.sources, session=args.session)
+    bot = MenuBot(token, int(chat_id))
+    run_menu(args.state, bot, sources_file=args.sources, session=args.session)
     return 0
 
 

@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -750,7 +751,7 @@ class PromoBotTests(unittest.TestCase):
         self.assertEqual(upd.filter_config()["aliases"], ["rx7600"])
 
 
-class RecordingBot(promo_delivery.Bot):
+class RecordingBot(promo_menu.MenuBot):
     """A real Bot whose HTTP call only records what would be sent."""
 
     def __init__(self, fail_with=None):
@@ -808,3 +809,81 @@ def test_permanent_bad_request_is_skipped_not_retried_forever(tmp_path, capsys):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChatBot(promo_menu.MenuBot):
+    """A MenuBot talking to a fake chat, kept as {message_id: text}."""
+
+    def __init__(self):
+        super().__init__("1:x", 123)
+        self.chat = {}
+        self.next_id = 1
+        self.can_delete = True
+
+    def call(self, method, **payload):
+        if method == "sendMessage":
+            message_id, self.next_id = self.next_id, self.next_id + 1
+            self.chat[message_id] = payload["text"]
+            return {"message_id": message_id}
+        if method == "editMessageText":
+            self.chat[payload["message_id"]] = payload["text"]
+            return {"message_id": payload["message_id"]}
+        if method == "deleteMessage":
+            if not self.can_delete:
+                raise promo_delivery.BotError("Bad Request: message can't be deleted")
+            del self.chat[payload["message_id"]]
+        return True
+
+    def say(self, db, text):
+        message_id, self.next_id = self.next_id, self.next_id + 1
+        self.chat[message_id] = text
+        self._update(db, {"message": self._message(message_id, text=text)})
+
+    def tap(self, db, message_id, action):
+        query = {"id": "1", "from": {"id": 123}, "data": action}
+        self._update(db, {"callback_query": {**query, "message": self._message(message_id)}})
+
+    def _message(self, message_id, **extra):
+        return {"message_id": message_id, "chat": {"type": "private", "id": 123}, **extra}
+
+    def _update(self, db, update):
+        self.observe(update)
+        promo_menu.handle(db, self, update)
+
+
+@pytest.fixture
+def chat_db():
+    with closing(sqlite3.connect(":memory:")) as db:
+        promo_menu.init(db)
+        yield db
+
+
+def test_tapping_an_older_menu_answers_at_the_bottom_of_the_chat(chat_db):
+    bot = ChatBot()
+    bot.say(chat_db, "/menu")  # 1, answered by 2
+    bot.say(chat_db, "/menu")  # 3, answered by 4
+    bot.tap(chat_db, 2, "list")
+    assert list(bot.chat) == [1, 3, 4, 5]
+    assert "MEUS ALERTAS" in bot.chat[5]
+    # A second tap queued on the removed menu reaches the screen that replaced it.
+    bot.tap(chat_db, 2, "home")
+    assert list(bot.chat) == [1, 3, 4, 5]
+    assert "PROMOBOT" in bot.chat[5]
+
+
+def test_tapping_the_last_menu_edits_it_in_place(chat_db):
+    bot = ChatBot()
+    bot.say(chat_db, "/menu")
+    bot.tap(chat_db, 2, "list")
+    assert list(bot.chat) == [1, 2]
+    assert "MEUS ALERTAS" in bot.chat[2]
+
+
+def test_an_old_menu_that_cannot_be_deleted_still_answers_at_the_bottom(chat_db):
+    bot = ChatBot()
+    bot.can_delete = False
+    bot.say(chat_db, "/menu")
+    bot.say(chat_db, "/menu")
+    bot.tap(chat_db, 2, "list")
+    assert "PROMOBOT" in bot.chat[2]
+    assert "MEUS ALERTAS" in bot.chat[5]

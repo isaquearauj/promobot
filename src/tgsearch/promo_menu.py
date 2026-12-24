@@ -68,6 +68,45 @@ MAX_SAVED_SEARCHES = 6
 HTML_OPTS = {"parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
 
 
+# A long poll whose connection silently died is only noticed when it times out, and taps wait
+# for that long: keep it short.
+POLL_SECONDS = 10
+
+
+class MenuBot(Bot):
+    """Keeps the screen in use at the bottom of the chat.
+
+    Editing a message in place is right only while it is the last one. When the user taps a
+    button of an older message, the answer would show up above a newer menu, so it is sent as
+    a new message and the old one is removed.
+    """
+
+    def __init__(self, token: str, chat_id: int) -> None:
+        super().__init__(token, chat_id)
+        self.latest = 0  # highest message ID seen in the chat
+        self._moved: dict[int, int] = {}
+
+    def observe(self, update: dict) -> None:
+        msg = (update.get("callback_query") or update).get("message") or {}
+        if msg.get("chat", {}).get("id") == self.chat_id:
+            self.latest = max(self.latest, int(msg.get("message_id") or 0))
+
+    def message(self, text: str, *, message_id: int | None = None, **options):
+        while message_id in self._moved:
+            message_id = self._moved[message_id]
+        if message_id is not None and message_id >= self.latest:
+            return super().message(text, message_id=message_id, **options)
+        result = super().message(text, **options)
+        self.latest = max(self.latest, int(result["message_id"]))
+        if message_id is not None:
+            self._moved[message_id] = result["message_id"]
+            try:
+                self.call("deleteMessage", chat_id=self.chat_id, message_id=message_id)
+            except BotError:
+                pass  # older than 48 hours: it stays, and its buttons lead to the new one
+        return result
+
+
 @dataclass(frozen=True)
 class Alert:
     id: int
@@ -1417,7 +1456,7 @@ def handle_action(
 
 def run(
     state: Path,
-    bot: Bot,
+    bot: MenuBot,
     *,
     sources_file: Path | None = None,
     session: Path | None = None,
@@ -1426,6 +1465,7 @@ def run(
     registered = False
     with closing(sqlite3.connect(state, timeout=30)) as db:
         init(db)
+        bot.latest = int(get(db, "latest_message") or 0)
         while True:
             try:
                 if not registered:
@@ -1444,10 +1484,11 @@ def run(
                 updates = bot.call(
                     "getUpdates",
                     offset=offset,
-                    timeout=25,
+                    timeout=POLL_SECONDS,
                     allowed_updates=["message", "callback_query"],
                 )
                 for update in updates:
+                    bot.observe(update)
                     with db:
                         try:
                             handle(
@@ -1473,9 +1514,10 @@ def run(
                             else:
                                 raise
                         put(db, "offset", str(update["update_id"] + 1))
+                        put(db, "latest_message", str(bot.latest))
             except BotError as error:
                 print(f"promo_menu BotError: {error.description}", file=sys.stderr, flush=True)
-                time.sleep(3)
+                time.sleep(1)
             except sqlite3.OperationalError as error:
                 print(f"promo_menu SQLite error: {error}", file=sys.stderr, flush=True)
                 time.sleep(2)
@@ -1492,7 +1534,7 @@ def main() -> None:
     chat_id = os.getenv("TGPB_BOT_CHAT_ID", "")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(r"[1-9]\d*", chat_id):
         parser.error("Configure TGPB_PROMOBOT_TOKEN e TGPB_BOT_CHAT_ID.")
-    run(args.state, Bot(token, int(chat_id)), sources_file=args.sources, session=args.session)
+    run(args.state, MenuBot(token, int(chat_id)), sources_file=args.sources, session=args.session)
 
 
 if __name__ == "__main__":
