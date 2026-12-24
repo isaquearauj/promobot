@@ -1,7 +1,18 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="112" alt="">
+
 # PromoBot
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+**Know when the price drops.** Deal search and price alerts from the Telegram channels you already follow.
+
+[![CI](https://github.com/isaquearauj/promobot/actions/workflows/ci.yml/badge.svg)](https://github.com/isaquearauj/promobot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-098FD4)](LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-098FD4)
+
+[Features](#features) · [Install](#install) · [PromoBot](#promobot-your-personal-price-alert-bot) · [Deploy](#deploy-on-a-vps) · [Privacy](#privacy-model) · [Contributing](CONTRIBUTING.md)
+
+</div>
 
 A command-line tool and a personal Telegram alert bot for Brazilian deal channels. It reads
 the channels you already follow, through **your own Telegram account**, and pulls structured
